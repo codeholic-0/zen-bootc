@@ -160,7 +160,7 @@ dnf_install \
 dnf -y install --exclude=gedit iverilog verilator gtkwave
 
 # Virtualization
-dnf -y @virtualization virt-manager
+dnf -y install @virtualization virt-manager
 
 FONT_DIR="/usr/share/fonts/nerd-fonts"
 
