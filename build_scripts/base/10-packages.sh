@@ -139,7 +139,6 @@ DESKTOP_APPS=(
     # Desktop utilities
     zenity
     mediawriter
-    helium-bin
     keepassxc
     xdg-terminal-exec
 )

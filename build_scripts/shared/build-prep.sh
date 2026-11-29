@@ -11,14 +11,6 @@ if [ "${base_ver}" != "${FEDORA_VER:-}" ]; then
     exit 1
 fi
 
-# Fix for helium; it's installed to /opt/helium; 
-# /opt -> /var/opt symlink can't handle installation
-
-if [ -L /opt ]; then
-    rm -f /opt
-    mkdir -p /opt
-fi
-
 dnf -y install dnf5-plugins
 
 # Build-only DNF tuning: keep downloaded metadata/RPMs and avoid long stalls.
