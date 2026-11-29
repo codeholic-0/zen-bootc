@@ -11,6 +11,11 @@ if [ "${base_ver}" != "${FEDORA_VER:-}" ]; then
     exit 1
 fi
 
+# Point /opt -> /var/opt
+rm -rf /opt
+mkdir -p /var/opt
+ln -sf /var/opt /opt
+
 dnf -y install dnf5-plugins
 
 # Build-only DNF tuning: keep downloaded metadata/RPMs and avoid long stalls.
