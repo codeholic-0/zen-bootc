@@ -9,8 +9,8 @@ set -u
 ZEN_DEV_RAW="https://raw.githubusercontent.com/codeholic-0/zen-bootc/main/zdev"
 
 NVM_API="https://api.github.com/repos/nvm-sh/nvm/releases/latest"
-# NOTE: releases/latest is wrong here — JetBrains ships pycharm/etc. from the
-# same repo; pick the newest release whose tag starts with idea/.
+
+# Fix: choose the porper page tag with named tags
 IDEA_API="https://api.github.com/repos/JetBrains/intellij-community/releases?per_page=100"
 IDEA_DIR="$HOME/.local/opt/idea"
 IDEA_BIN="$HOME/.local/bin/idea"
@@ -89,37 +89,92 @@ cmd_brew() {
 
 cmd_idea() {
     if installed idea; then echo "zdev: idea already installed"; return 0; fi
-    local tarball d resp tag ver name url
-    echo "zdev: resolving latest IDEA CE release..."
-    resp=$(curl -fsSL "$IDEA_API") || return 1
-    tag=$(jq -r '[.[] | select(.tag_name | startswith("idea/"))][0].tag_name' <<<"$resp")
-    case "$tag" in idea/*) ver=${tag#idea/} ;; *) echo "zdev: no idea/ release found" >&2; return 1 ;; esac
+    local resp tag arch asset_line asset_name asset_url
+    echo "zdev: resolving latest stable IDEA CE release..."
+    resp=$(curl -fsSL "$IDEA_API") || {
+        echo "zdev: could not fetch JetBrains releases" >&2
+        return 1
+    }
+
+    # GitHub marks -rc releases as prerelease=false, so filter by tag shape.
+    # Sort numerically so patch releases on older branches don't win over the
+    # highest stable major/minor (e.g. 2025.3.6.3 vs 2026.3).
+    tag=$(jq -r '
+        [.[] | select(.tag_name | test("^idea/[0-9]+(\\.[0-9]+)+$"))
+              | select(.draft == false) | select(.prerelease == false)]
+        | sort_by(.tag_name | ltrimstr("idea/") | split(".") | map(tonumber))
+        | last | .tag_name // empty
+    ' <<<"$resp")
+    [ -n "$tag" ] && [ "$tag" != "null" ] || {
+        echo "zdev: no stable idea/ release found" >&2
+        return 1
+    }
+
     case "$(uname -m)" in
-        aarch64) name="idea-${ver}-aarch64.tar.gz" ;;
-        *)       name="idea-${ver}.tar.gz" ;;
+        aarch64|arm64) arch="-aarch64" ;;
+        *)             arch="" ;;
     esac
-    url=$(jq -r --arg n "$name" \
-        '[.[] | select(.tag_name | startswith("idea/"))][0].assets[] | select(.name == $n) | .browser_download_url' \
-        <<<"$resp")
-    [ -n "$url" ] || { echo "zdev: asset $name not found in $tag" >&2; return 1; }
-    echo "zdev: downloading $name (large)..."
-    # Download+extract in the install dir, not /tmp — tmpfs may be too small
-    # for the tarball + unpacked tree; the tarball is removed after unpack.
-    local opt="$HOME/.local/opt"
-    mkdir -p "$opt" "$HOME/.local/bin" "$HOME/.local/share/applications"
-    tarball="$opt/idea.tar.gz"
-    curl -fSL "$url" -o "$tarball" || { rm -f "$tarball"; return 1; }
-    tar -xzf "$tarball" -C "$opt" || { rm -f "$tarball"; return 1; }
-    d=$(tar -tzf "$tarball" | head -1 | cut -d/ -f1)
-    [ -n "$d" ] || { echo "zdev: unexpected archive layout" >&2; rm -f "$tarball"; return 1; }
-    rm -rf "$IDEA_DIR"   # stale partial from a failed prior run
-    mv "$opt/$d" "$IDEA_DIR"
-    rm -f "$tarball"
-    # Newer IDEA ships a native launcher (bin/idea) next to idea.sh — prefer it.
-    launcher="$IDEA_DIR/bin/idea"
-    [ -f "$launcher" ] || launcher="$IDEA_DIR/bin/idea.sh"
-    ln -sf "$launcher" "$IDEA_BIN"
-    cat > "$HOME/.local/share/applications/jetbrains-idea-ce.desktop" <<EOF
+
+    # Asset names carry the build version, which can differ from the tag
+    # (idea/2026.3.1-rc -> idea-2026.3.0.1.tar.gz): pick from the assets list.
+    asset_line=$(jq -r --arg tag "$tag" --arg arch "$arch" '
+        [.[] | select(.tag_name == $tag)][0].assets[]
+        | select(.name | test("^idea-[0-9][^-]*" + $arch + "\\.tar\\.gz$"))
+        | [.name, .browser_download_url] | @tsv
+    ' <<<"$resp" | head -1)
+    [ -n "$asset_line" ] || {
+        echo "zdev: no Linux tarball asset found for $tag" >&2
+        return 1
+    }
+    IFS=$'\t' read -r asset_name asset_url <<<"$asset_line"
+    [ -n "$asset_url" ] && [ "$asset_url" != "null" ] || {
+        echo "zdev: no download URL for $asset_name in $tag" >&2
+        return 1
+    }
+    echo "zdev: downloading $asset_name ($tag, large)..."
+
+    # Download+extract in $HOME/.local/opt, not /tmp — tmpfs may be too small
+    # for the tarball + unpacked tree. Stage everything so a failed download,
+    # extract or layout check never clobbers a working installation.
+    if ! (
+        set -euo pipefail
+        local opt stage tarball top launcher icon_line
+        opt="$HOME/.local/opt"
+        mkdir -p "$opt" "$HOME/.local/bin" "$HOME/.local/share/applications"
+        stage=$(mktemp -d "$opt/.idea.XXXXXX")
+        trap 'rm -rf "$stage"' EXIT
+        tarball="$stage/$asset_name"
+
+        curl -fSL --retry 5 --retry-delay 5 --retry-all-errors \
+            --connect-timeout 30 --speed-time 60 --speed-limit 1024 \
+            "$asset_url" -o "$tarball"
+        tar -xzf "$tarball" -C "$stage"
+        rm -f "$tarball"
+
+        # One top-level directory after extraction (e.g. idea-oss/).
+        local tops=()
+        mapfile -t tops < <(find "$stage" -mindepth 1 -maxdepth 1 -type d -printf '%f\n')
+        if [ "${#tops[@]}" -ne 1 ]; then
+            echo "zdev: unexpected IDEA archive layout in $asset_name" >&2
+            exit 1
+        fi
+        top="$stage/${tops[0]}"
+        # Newer IDEA ships a native launcher (bin/idea) next to idea.sh.
+        if [ ! -x "$top/bin/idea" ] && [ ! -f "$top/bin/idea.sh" ]; then
+            echo "zdev: no IDEA launcher found in $asset_name" >&2
+            exit 1
+        fi
+
+        rm -rf "$IDEA_DIR"   # only after the staged tree is validated
+        mv "$top" "$IDEA_DIR"
+        launcher="$IDEA_DIR/bin/idea"
+        [ -f "$launcher" ] || launcher="$IDEA_DIR/bin/idea.sh"
+        ln -sfn "$launcher" "$IDEA_BIN"
+        icon_line=""
+        if [ -f "$IDEA_DIR/bin/idea.svg" ]; then
+            icon_line="Icon=$IDEA_DIR/bin/idea.svg"
+        fi
+        cat > "$HOME/.local/share/applications/jetbrains-idea-ce.desktop" <<EOF
 [Desktop Entry]
 Version=1.0
 Type=Application
@@ -127,12 +182,16 @@ Name=IntelliJ IDEA Community
 GenericName=IDE
 Comment=IntelliJ IDEA Community Edition
 Exec=$IDEA_BIN
-Icon=$IDEA_DIR/bin/idea.svg
+$icon_line
 Terminal=false
 Categories=Development;IDE;
 Keywords=idea;intellij;ide;
 EOF
-    [ -x "$IDEA_BIN" ] && echo "zdev: idea installed ($IDEA_DIR)"
+        [ -x "$IDEA_BIN" ] || { echo "zdev: IDEA launcher not executable" >&2; exit 1; }
+        echo "zdev: idea installed ($IDEA_DIR, $tag)"
+    ); then
+        return 1
+    fi
 }
 
 # rust/uv source builds invoke the system C linker — that lives in the
