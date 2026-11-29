@@ -15,6 +15,11 @@ IDEA_API="https://api.github.com/repos/JetBrains/intellij-community/releases?per
 IDEA_DIR="$HOME/.local/opt/idea"
 IDEA_BIN="$HOME/.local/bin/idea"
 
+HELIUM_API="https://api.github.com/repos/imputnet/helium-linux/releases/latest"
+HELIUM_DIR="$HOME/.local/opt/helium"
+HELIUM_BIN="$HOME/.local/bin/helium"
+HELIUM_DESKTOP="$HOME/.local/share/applications/helium.desktop"
+
 login_shell() { getent passwd "$(id -u)" | cut -d: -f7; }
 
 rc_for() {
@@ -36,6 +41,7 @@ installed() {
     case "$1" in
         brew)   [ -x /home/linuxbrew/.linuxbrew/bin/brew ] ;;
         idea)   [ -x "$IDEA_BIN" ] ;;
+        helium) [ -x "$HELIUM_BIN" ] ;;
         sdkman) [ -d "$HOME/.sdkman/bin" ] ;;
         nvm)    [ -d "$HOME/.nvm" ] ;;
         uv)     [ -x "$HOME/.local/bin/uv" ] ;;
@@ -48,11 +54,11 @@ cmd_list() {
     has_cc || cc_note   # passive upfront inform; installs prompt for themselves
     shell=$(login_shell)
     echo "zdev: login shell: $shell"
-    for t in brew idea sdkman nvm uv rust; do
+    for t in brew idea helium sdkman nvm uv rust; do
         if installed "$t"; then st="installed"; else st="-"; fi
         printf '  %-8s %s\n' "$t" "$st"
     done
-    echo "usage: zdev [brew|idea|sdkman|nvm|uv|rust|update|list]"
+    echo "usage: zdev [brew|idea|helium|sdkman|nvm|uv|rust|update|list]"
 }
 
 cmd_update() {
@@ -194,6 +200,139 @@ EOF
     fi
 }
 
+cmd_helium() {
+    if installed helium; then echo "zdev: helium already installed"; return 0; fi
+    local resp tag arch asset_line asset_name asset_url
+
+    echo "zdev: resolving latest stable Helium release..."
+    resp=$(curl -fsSL "$HELIUM_API") || {
+        echo "zdev: could not fetch Helium releases" >&2
+        return 1
+    }
+
+    # /releases/latest should already exclude prereleases and drafts; re-check.
+    jq -e '(.draft == false) and (.prerelease == false)' <<<"$resp" >/dev/null || {
+        echo "zdev: latest Helium release is marked draft/prerelease" >&2
+        return 1
+    }
+
+    tag=$(jq -r '.tag_name // empty | select(test("^[0-9]+(\\.[0-9]+)+$"))' <<<"$resp")
+    [ -n "$tag" ] && [ "$tag" != "null" ] || {
+        echo "zdev: no stable Helium tag found" >&2
+        return 1
+    }
+
+    case "$(uname -m)" in
+        x86_64|amd64) arch="x86_64" ;;
+        aarch64|arm64) arch="arm64" ;;
+        *)
+            echo "zdev: unsupported Helium architecture: $(uname -m)" >&2
+            return 1
+            ;;
+    esac
+
+    # Pick from the assets list instead of building a URL from the tag:
+    # release assets are the source of truth for names and download URLs.
+    asset_line=$(jq -r --arg arch "$arch" '
+        .assets[]
+        | select(.name | test("^helium-[0-9][^-]*-" + $arch + "_linux\\.tar\\.xz$"))
+        | [.name, .browser_download_url] | @tsv
+    ' <<<"$resp" | head -1)
+    [ -n "$asset_line" ] || {
+        echo "zdev: no Linux tarball asset found for $arch in $tag" >&2
+        return 1
+    }
+
+    IFS=$'\t' read -r asset_name asset_url <<<"$asset_line"
+    [ -n "$asset_url" ] && [ "$asset_url" != "null" ] || {
+        echo "zdev: no download URL for $asset_name in $tag" >&2
+        return 1
+    }
+    echo "zdev: downloading $asset_name ($tag)..."
+
+    # Stage under ~/.local/opt, not /tmp: the tarball is ~132 MB and /tmp may
+    # be tmpfs. Staging means a failed download/extract never clobbers a
+    # working installation.
+    if ! (
+        set -euo pipefail
+        local opt stage tarball top
+        local -a tops
+
+        opt="$HOME/.local/opt"
+        mkdir -p \
+            "$opt" \
+            "$HOME/.local/bin" \
+            "$HOME/.local/share/applications" \
+            "$HOME/.local/share/icons/hicolor/256x256/apps"
+
+        stage=$(mktemp -d "$opt/.helium.XXXXXX")
+        trap 'rm -rf "$stage"' EXIT
+        tarball="$stage/$asset_name"
+
+        curl -fSL --retry 5 --retry-delay 5 --retry-all-errors \
+            --connect-timeout 30 --speed-time 60 --speed-limit 1024 \
+            "$asset_url" -o "$tarball"
+
+        tar -xJf "$tarball" -C "$stage"
+        rm -f "$tarball"
+
+        # Upstream tarballs contain one top-level dir:
+        # helium-<version>-x86_64_linux/.
+        mapfile -t tops < <(find "$stage" -mindepth 1 -maxdepth 1 -type d -printf '%f\n')
+        if [ "${#tops[@]}" -ne 1 ]; then
+            echo "zdev: unexpected Helium archive layout in $asset_name" >&2
+            exit 1
+        fi
+        top="$stage/${tops[0]}"
+
+        # The wrapper sets LD_LIBRARY_PATH; never link directly to ./helium.
+        if [ ! -x "$top/helium" ] || [ ! -x "$top/helium-wrapper" ]; then
+            echo "zdev: Helium launcher files missing in $asset_name" >&2
+            exit 1
+        fi
+        chmod 0755 "$top/helium" "$top/helium-wrapper"
+
+        rm -rf "$HELIUM_DIR"   # only after the staged tree is validated
+        mv "$top" "$HELIUM_DIR"
+        ln -sfn "$HELIUM_DIR/helium-wrapper" "$HELIUM_BIN"
+
+        # Patch upstream desktop Exec lines to use the user-local wrapper.
+        # Icon stays "helium"; the PNG is installed below.
+        if [ -f "$HELIUM_DIR/helium.desktop" ]; then
+            sed -e "s|^Exec=helium|Exec=$HELIUM_BIN|" \
+                "$HELIUM_DIR/helium.desktop" > "$HELIUM_DESKTOP"
+        else
+            cat > "$HELIUM_DESKTOP" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Helium
+GenericName=Web Browser
+Comment=Access the Internet
+Exec=$HELIUM_BIN %U
+Icon=helium
+Terminal=false
+Categories=Network;WebBrowser;
+EOF
+        fi
+
+        if [ -f "$HELIUM_DIR/product_logo_256.png" ]; then
+            install -m 0644 \
+                "$HELIUM_DIR/product_logo_256.png" \
+                "$HOME/.local/share/icons/hicolor/256x256/apps/helium.png"
+        fi
+
+        command -v update-desktop-database >/dev/null 2>&1 \
+            && update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 \
+            || true
+
+        [ -x "$HELIUM_BIN" ] || { echo "zdev: Helium launcher not executable" >&2; exit 1; }
+        echo "zdev: helium installed ($HELIUM_DIR, $tag)"
+    ); then
+        return 1
+    fi
+}
+
 # rust/uv source builds invoke the system C linker — that lives in the
 # OS image (dev flavor), not user space. Detection only, not a failure.
 has_cc() {
@@ -272,6 +411,7 @@ case "${1:-list}" in
     list|"")   cmd_list ;;
     brew)      shift; cmd_brew "$@" ;;
     idea)      shift; cmd_idea "$@" ;;
+    helium)    shift; cmd_helium "$@" ;;
     sdkman)    shift; cmd_sdkman "$@" ;;
     nvm)       shift; cmd_nvm "$@" ;;
     uv)        shift; cmd_uv "$@" ;;
