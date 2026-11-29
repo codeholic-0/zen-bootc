@@ -22,6 +22,8 @@ dnf config-manager setopt \
 
 dnf config-manager setopt fedora-cisco-openh264.enabled=1
 
+dnf -y copr enable pbuchan-rh/cockpit-bootc fedora-44-x86_64
+
 dnf install -y \
     rpmfusion-free-release-tainted \
     rpmfusion-nonfree-release-tainted

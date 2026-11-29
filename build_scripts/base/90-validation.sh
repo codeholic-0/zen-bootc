@@ -27,6 +27,7 @@ systemctl is-enabled docker.service >/dev/null
 systemctl is-enabled docker.socket >/dev/null
 systemctl is-enabled podman.socket >/dev/null
 systemctl is-enabled earlyoom.service >/dev/null
+systemctl is-enabled cockpit.socket >/dev/null
 systemctl is-enabled crond.service >/dev/null
 systemctl is-enabled bootc-update-ca-trust.service >/dev/null
 systemctl is-enabled bootc-update-crypto-policies.service >/dev/null

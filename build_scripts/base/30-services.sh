@@ -18,8 +18,13 @@ systemctl enable \
     podman.socket \
     earlyoom.service \
     crond.service \
+    cockpit.socket \
     bootc-update-ca-trust.service \
     bootc-update-crypto-policies.service \
+    libvirtd \
+    virtqemud.socket \
+    virtnetworkd.socket \
+    virtstoraged.socket \
     -f
 systemctl disable NetworkManager-wait-online.service -f
 systemctl mask NetworkManager-wait-online.service -f

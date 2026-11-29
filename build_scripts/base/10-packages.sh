@@ -118,6 +118,9 @@ SYSTEM_UTILS=(
 
     # Process & resource management
     earlyoom
+    cockpit
+    cockpit-bootc
+
 
     # Scheduling
     cronie
@@ -155,6 +158,9 @@ dnf_install \
     "${REPOSITORIES[@]}"
 
 dnf -y install --exclude=gedit iverilog verilator gtkwave
+
+# Virtualization
+dnf -y @virtualization virt-manager
 
 FONT_DIR="/usr/share/fonts/nerd-fonts"
 
