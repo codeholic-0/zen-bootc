@@ -11,6 +11,7 @@
 
 set -Eeuo pipefail
 
+# shellcheck disable=SC2154  # rc is assigned inside the trap
 trap 'rc=$?; printf "smoke: FAILED (line %s, rc %s): %s\n" "$LINENO" "$rc" "$BASH_COMMAND" >&2' ERR
 
 check() {

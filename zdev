@@ -37,6 +37,28 @@ rc_append() {
     grep -qF -- "$line" "$f" 2>/dev/null || printf '\n%s\n' "$line" >> "$f"
 }
 
+# run_installer URL [ARGS...] — fetch an upstream installer over HTTPS,
+# syntax-check it, then run it with bash. Avoids piping a failed curl into sh.
+run_installer() {
+    local url="$1" tmp rc
+    shift
+    tmp=$(mktemp) || return 1
+    if ! curl --proto '=https' --proto-redir '=https' -fsSL "$url" -o "$tmp"; then
+        echo "zdev: failed to download installer: $url" >&2
+        rm -f "$tmp"
+        return 1
+    fi
+    if ! bash -n "$tmp" 2>/dev/null; then
+        echo "zdev: installer from $url failed syntax check" >&2
+        rm -f "$tmp"
+        return 1
+    fi
+    bash "$tmp" "$@"
+    rc=$?
+    rm -f "$tmp"
+    return "$rc"
+}
+
 installed() {
     case "$1" in
         brew)   [ -x /home/linuxbrew/.linuxbrew/bin/brew ] ;;
@@ -67,7 +89,7 @@ cmd_update() {
     local tmp target="$HOME/.local/bin/zdev"
     echo "zdev: checking for updates..."
     tmp=$(mktemp) || return 1
-    curl -fsSL "$ZEN_DEV_RAW" -o "$tmp" || { rm -f "$tmp"; echo "zdev: fetch failed" >&2; return 1; }
+    curl --proto '=https' --proto-redir '=https' -fsSL "$ZEN_DEV_RAW" -o "$tmp" || { rm -f "$tmp"; echo "zdev: fetch failed" >&2; return 1; }
     if ! bash -n "$tmp" 2>/dev/null || ! grep -q '^# zdev' "$tmp"; then
         echo "zdev: fetched content failed sanity checks — not installed" >&2
         rm -f "$tmp"; return 1
@@ -86,8 +108,9 @@ cmd_brew() {
     # Shell-agnostic installer; only bash/zsh get the automatic rc edit.
     rc=$(rc_for "$(login_shell)") \
         || echo "zdev: unsupported shell — wire brew shellenv manually" >&2
-    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || return 1
+    run_installer https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh || return 1
     if [ -n "${rc:-}" ]; then
+        # shellcheck disable=SC2016
         line='eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"'
         rc_append "$rc" "$line"
         grep -qF -- "$line" "$rc" && echo "zdev: shellenv added to $rc (open a new shell)"
@@ -98,7 +121,7 @@ cmd_idea() {
     if installed idea; then echo "zdev: idea already installed"; return 0; fi
     local resp tag arch asset_line asset_name asset_url
     echo "zdev: resolving latest stable IDEA CE release..."
-    resp=$(curl -fsSL "$IDEA_API") || {
+    resp=$(curl --proto '=https' --proto-redir '=https' -fsSL "$IDEA_API") || {
         echo "zdev: could not fetch JetBrains releases" >&2
         return 1
     }
@@ -152,7 +175,7 @@ cmd_idea() {
         trap 'rm -rf "$stage"' EXIT
         tarball="$stage/$asset_name"
 
-        curl -fSL --retry 5 --retry-delay 5 --retry-all-errors \
+        curl --proto '=https' --proto-redir '=https' -fSL --retry 5 --retry-delay 5 --retry-all-errors \
             --connect-timeout 30 --speed-time 60 --speed-limit 1024 \
             "$asset_url" -o "$tarball"
         tar -xzf "$tarball" -C "$stage"
@@ -234,7 +257,7 @@ cmd_helium() {
     local installed_ver="" action="installed"
 
     echo "zdev: resolving latest stable Helium release..."
-    resp=$(curl -fsSL "$HELIUM_API") || {
+    resp=$(curl --proto '=https' --proto-redir '=https' -fsSL "$HELIUM_API") || {
         echo "zdev: could not fetch Helium releases" >&2
         return 1
     }
@@ -330,7 +353,7 @@ cmd_helium() {
         trap 'rm -rf "$stage"' EXIT
         tarball="$stage/$asset_name"
 
-        curl -fSL --retry 5 --retry-delay 5 --retry-all-errors \
+        curl --proto '=https' --proto-redir '=https' -fSL --retry 5 --retry-delay 5 --retry-all-errors \
             --connect-timeout 30 --speed-time 60 --speed-limit 1024 \
             "$asset_url" -o "$tarball"
 
@@ -404,7 +427,7 @@ has_cc() {
 
 cc_note() {
     echo "zdev: no C linker (cc/gcc) found — source builds will fail." >&2
-    echo "  on zen-bootc: dev flavor ships gcc (zctl switch), or use a distrobox" >&2
+    echo "  zen-bootc ships gcc in the image; if unavailable, use a distrobox." >&2
 }
 
 cmd_uv() {
@@ -417,10 +440,13 @@ cmd_uv() {
         case "$a" in y*|Y*) ;; *) echo "zdev: aborted" >&2; return 1 ;; esac
     fi
     echo "zdev: installing uv (official astral installer)..."
-    curl -LsSf https://astral.sh/uv/install.sh | sh || return 1
-    [ -x "$HOME/.local/bin/uv" ] \
-        && echo "zdev: uv installed (~/.local/bin/uv)" \
-        || { echo "zdev: uv installer finished but binary missing from ~/.local/bin" >&2; return 1; }
+    run_installer https://astral.sh/uv/install.sh || return 1
+    if [ -x "$HOME/.local/bin/uv" ]; then
+        echo "zdev: uv installed (~/.local/bin/uv)"
+    else
+        echo "zdev: uv installer finished but binary missing from ~/.local/bin" >&2
+        return 1
+    fi
 }
 
 cmd_rust() {
@@ -433,10 +459,13 @@ cmd_rust() {
         case "$a" in y*|Y*) ;; *) echo "zdev: aborted" >&2; return 1 ;; esac
     fi
     echo "zdev: installing rust (official rustup installer)..."
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y || return 1
-    [ -x "$HOME/.cargo/bin/cargo" ] \
-        && echo "zdev: rust installed (cargo in ~/.cargo/bin — open a new shell)" \
-        || { echo "zdev: rustup finished but cargo missing from ~/.cargo/bin" >&2; return 1; }
+    run_installer https://sh.rustup.rs -y || return 1
+    if [ -x "$HOME/.cargo/bin/cargo" ]; then
+        echo "zdev: rust installed (cargo in ~/.cargo/bin — open a new shell)"
+    else
+        echo "zdev: rustup finished but cargo missing from ~/.cargo/bin" >&2
+        return 1
+    fi
 }
 
 cmd_sdkman() {
@@ -446,10 +475,13 @@ cmd_sdkman() {
         echo "zdev: unsupported shell '$(login_shell)' — sdkman targets bash/zsh, install manually" >&2
         return 2
     }
-    curl -s "https://get.sdkman.io" | bash || return 1
-    grep -q "sdkman-init.sh" "$rc" \
-        && echo "zdev: sdkman installed (init line in $rc — open a new shell)" \
-        || { echo "zdev: sdkman installed but init line missing from $rc" >&2; return 1; }
+    run_installer https://get.sdkman.io || return 1
+    if grep -q "sdkman-init.sh" "$rc"; then
+        echo "zdev: sdkman installed (init line in $rc — open a new shell)"
+    else
+        echo "zdev: sdkman installed but init line missing from $rc" >&2
+        return 1
+    fi
 }
 
 cmd_nvm() {
@@ -460,13 +492,16 @@ cmd_nvm() {
         return 2
     }
     echo "zdev: resolving latest nvm release..."
-    ver=$(curl -fsSL "$NVM_API" | jq -r '.tag_name')
+    ver=$(curl --proto '=https' --proto-redir '=https' -fsSL "$NVM_API" | jq -r '.tag_name')
     [ -n "$ver" ] && [ "$ver" != "null" ] || { echo "zdev: could not resolve nvm version" >&2; return 1; }
     echo "zdev: installing nvm $ver..."
-    curl -o- "https://raw.githubusercontent.com/nvm-sh/nvm/$ver/install.sh" | bash || return 1
-    grep -q "NVM_DIR" "$rc" \
-        && echo "zdev: nvm $ver installed (init line in $rc — open a new shell)" \
-        || { echo "zdev: nvm installed but init line missing from $rc" >&2; return 1; }
+    run_installer "https://raw.githubusercontent.com/nvm-sh/nvm/$ver/install.sh" || return 1
+    if grep -q "NVM_DIR" "$rc"; then
+        echo "zdev: nvm $ver installed (init line in $rc — open a new shell)"
+    else
+        echo "zdev: nvm installed but init line missing from $rc" >&2
+        return 1
+    fi
 }
 
 case "${1:-list}" in

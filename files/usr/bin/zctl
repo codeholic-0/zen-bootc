@@ -266,18 +266,16 @@ tags_list() {   # dated anchors only, newest first (rolling tag shown separately
 }
 
 switch_show() {   # read-only listing, no elevation assumed
-    local f t tracked now dated
+    local t tracked now dated
     tracked=$(bootc status --json 2>/dev/null | dig '.status.booted.image.image.image')
     [ "$tracked" = "null" ] && tracked=""
     dated=$(tags_list)
-    for f in latest; do
-        echo "$f:"
-        printf '  %-30s%s\n' "$f" "$([ "$REPO:$f" = "$tracked" ] && echo '   <- current')"
-        printf '%s\n' "$dated" | grep "^$f-" | head -4 | while read -r t; do
-            now=""
-            [ "$REPO:$t" = "$tracked" ] && now="   <- current"
-            printf '  %-30s%s\n' "$t" "$now"
-        done
+    echo "latest:"
+    printf '  %-30s%s\n' "latest" "$([ "$REPO:latest" = "$tracked" ] && echo '   <- current')"
+    printf '%s\n' "$dated" | grep '^latest-' | head -4 | while read -r t; do
+        now=""
+        [ "$REPO:$t" = "$tracked" ] && now="   <- current"
+        printf '  %-30s%s\n' "$t" "$now"
     done
     echo "(rolling tags auto-updates; dated tags are pinned rollback anchors)"
 }
@@ -428,6 +426,7 @@ detail() {
                 'Note:  irreversible; the old image can no longer be booted.'
             ;;
         zdev)
+            # shellcheck disable=SC2016  # $HOME is displayed literally
             printf '%s\n' \
                 'zctl zdev - install user-local dev tooling' \
                 '' \
