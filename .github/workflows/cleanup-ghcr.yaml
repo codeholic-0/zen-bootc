@@ -52,13 +52,13 @@ jobs:
       # versions (rolling tag + dated anchor): unlinking just the dated alias
       # from a multi-tag version makes GHCR return HTTP 400 on the placeholder
       # deletion, so the tag survives. Current latest/staging stay protected.
-      - name: Purge legacy tags
+      - name: Purge legacy versions
         if: inputs.purge_legacy
         uses: dataaxiom/ghcr-cleanup-action@f092b48ba3b604b2a83690dc4b2bbb3392e1045f
         with:
           owner: codeholic-0
           package: zen-bootc
-          delete-tags: '^(dev|stable|testing|minimal-latest)$|^(dev|stable|testing|minimal)-[0-9]{8}-[0-9a-f]{7}$'
+          delete-tags: '^sha256:(1ff9e681e73db1709bb345abcd77f66b16f3babe846b22c5dff214c441c4f582|e675a47ae8aae1cd9d0cb75ea4b7fd5838734d76d789409b091963a77e1469e5|7ac7dd66f4031261253df827f4f85fc994bff50c4ff6227f1c54f319a15819fa|67f6a8f97e85eaf3446e0ed7163adea2778af11a12f2e752694b9c343256fdca)$'
           use-regex: true
           exclude-tags: '^(latest|latest-[0-9]{8}-[0-9a-f]{7}|staging-latest)$'
           delete-untagged: false
