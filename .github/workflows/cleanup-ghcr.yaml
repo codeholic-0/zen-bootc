@@ -34,7 +34,7 @@ jobs:
 
     steps:
       # Keep the rolling :latest tag + 5 dated rollback anchors.
-      # Legacy rolling tags stay; dated legacy anchors are purged on demand
+      # Backup-branch stable/dev/testing/minimal tags are purged on demand
       # via the purge_legacy dispatch input.
       - name: Retain latest images
         uses: dataaxiom/ghcr-cleanup-action@f092b48ba3b604b2a83690dc4b2bbb3392e1045f
@@ -48,16 +48,17 @@ jobs:
           delete-untagged: false
           dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
 
-      # One-off cleanup of backup-branch leftovers. Keeps the four rolling
-      # legacy tags, deletes only their dated anchors, and protects the
-      # current latest/staging images and their signatures.
-      - name: Purge legacy dated tags
+      # One-off cleanup of backup-branch leftovers. Delete the whole legacy
+      # versions (rolling tag + dated anchor): unlinking just the dated alias
+      # from a multi-tag version makes GHCR return HTTP 400 on the placeholder
+      # deletion, so the tag survives. Current latest/staging stay protected.
+      - name: Purge legacy tags
         if: inputs.purge_legacy
         uses: dataaxiom/ghcr-cleanup-action@f092b48ba3b604b2a83690dc4b2bbb3392e1045f
         with:
           owner: codeholic-0
           package: zen-bootc
-          delete-tags: '^((dev|stable|testing|minimal)-[0-9]{8}-[0-9a-f]{7}|minimal-latest-[0-9]{8}-[0-9a-f]{7})$'
+          delete-tags: '^(stable|dev|testing|minimal-latest|minimal)(-[0-9]{8}-[0-9a-f]{7})?$'
           use-regex: true
           exclude-tags: '^(latest|latest-[0-9]{8}-[0-9a-f]{7}|staging-latest)$'
           delete-untagged: false
@@ -72,7 +73,7 @@ jobs:
           owner: codeholic-0
           package: zen-bootc
           delete-orphaned-images: true
-          exclude-tags: '^(latest|latest-[0-9]{8}-[0-9a-f]{7}|staging-latest|staging-latest-[0-9]{8}-[0-9a-f]{7}|dev|stable|testing|minimal-latest)$'
+          exclude-tags: '^(latest|latest-[0-9]{8}-[0-9a-f]{7}|staging-latest)$'
           delete-untagged: false
           dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
 
