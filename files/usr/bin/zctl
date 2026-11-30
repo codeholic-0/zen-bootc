@@ -366,25 +366,111 @@ cmd_zen_dev() {
     echo "  zdev update     self-update from the repo"
 }
 
+usage() {
+    printf '%s\n' \
+        'zctl - ZenC OS image manager' \
+        '' \
+        'Usage: zctl <command> [arg]' \
+        '' \
+        '  check             Probe for a newer image (rc1 = available)' \
+        '  status            Show running / staged / rollback state' \
+        '  upgrade [--apply] Stage the latest image; --apply reboots into it' \
+        '  switch [--list|<tag>] Switch to :latest or a dated anchor' \
+        '  remove-rollback   Delete the rollback deployment' \
+        '  zdev              Install user-local dev tooling' \
+        '' \
+        'Details: zctl help <command>  |  zctl <command> --help' \
+        'Notes: sudo for system commands; daily timer checks; zdev is unsigned user tooling.'
+}
+
+detail() {
+    case "${1:-}" in
+        check)
+            printf '%s\n' \
+                'zctl check - probe for a newer image' \
+                '' \
+                'Runs:  bootc upgrade --check' \
+                'Exit:  0 up to date | 1 update available | 2 error' \
+                'State: /var/lib/zctl/last-check' \
+                'Note:  also run daily as root by zctl-check.timer; never applies.'
+            ;;
+        status)
+            printf '%s\n' \
+                'zctl status - show current, staged and rollback state' \
+                '' \
+                'Runs:  bootc status --json plus a live remote check' \
+                'Exit:  0 up to date | 1 update available | 2 error' \
+                'State: refreshes /var/lib/zctl/last-check' \
+                'Note:  read-only; does not stage or apply anything.'
+            ;;
+        upgrade)
+            printf '%s\n' \
+                'zctl upgrade - stage the latest image' \
+                '' \
+                'Usage: zctl upgrade [--apply]' \
+                'Runs:  bootc upgrade (with --apply: bootc upgrade --apply)' \
+                'Note:  --apply reboots into the staged image; never automatic.'
+            ;;
+        switch)
+            printf '%s\n' \
+                'zctl switch - switch to :latest or a dated anchor' \
+                '' \
+                'Usage: zctl switch [--list|<tag>]' \
+                '  --list     read-only tag listing, no sudo' \
+                '  <tag>      probe target, confirm, then bootc switch' \
+                'Note:  dated tags are pinned rollback anchors.'
+            ;;
+        remove-rollback)
+            printf '%s\n' \
+                'zctl remove-rollback - delete the rollback deployment' \
+                '' \
+                'Runs:  ostree admin undeploy (after two safety checks)' \
+                'Note:  irreversible; the old image can no longer be booted.'
+            ;;
+        zdev)
+            printf '%s\n' \
+                'zctl zdev - install user-local dev tooling' \
+                '' \
+                'Run:   bootstraps $HOME/.local/bin/zdev from raw main over HTTPS' \
+                'Note:  never uses sudo or touches /usr; unsigned by design.'
+            ;;
+        *)
+            printf "zctl: no help for '%s'\n" "${1:-}" >&2
+            usage
+            return 2
+            ;;
+    esac
+}
+
+# Help must never elevate or run a command, so handle it before dispatch.
+case "${1:-}" in
+    help)
+        if [ "$#" -gt 1 ]; then
+            detail "$2"
+            exit $?
+        fi
+        usage
+        exit 0
+        ;;
+    -h|--help|"")
+        usage
+        exit 0
+        ;;
+    check|status|remove-rollback|upgrade|switch|zdev)
+        for arg in "${@:2}"; do
+            case "$arg" in
+                -h|--help) detail "$1"; exit $? ;;
+            esac
+        done
+        ;;
+esac
+
 case "${1:-}" in
     check)           shift; cmd_check "$@" ;;
     status)          shift; cmd_status "$@" ;;
     remove-rollback) shift; cmd_remove_rollback "$@" ;;
     upgrade)         shift; cmd_upgrade "$@" ;;
     switch)          shift; cmd_switch "$@" ;;
-    zdev)         shift; cmd_zen_dev "$@" ;;
-    help|-h|--help|"")
-        echo "usage: zctl check | status | remove-rollback | upgrade [--apply] | switch [--list|<tag>] | zdev"
-        echo "  check           probe upstream; shows download size; rc1 = update available"
-        echo "  status          running/staged/rollback image details + live remote check"
-        echo "  remove-rollback remove the non-booted rollback deployment permanently"
-        echo "  upgrade         stage an update (never automatic); --apply reboots into it"
-        echo "  switch          roll to :latest or a dated latest-YYYYMMDD-sha7 anchor"
-        echo "                  (browse tags, probe target, explicit confirm; --list is"
-        echo "                  read-only, no elevation)"
-        echo "  zdev         install/refresh user-local zdev into ~/.local/bin"
-        echo "                  (raw main, sanity-checked; never uses sudo or touches /usr)"
-        echo "Sudo is prompted automatically for system commands; a systemd timer"
-        echo "runs check daily as root. zdev is unsigned user tooling by design." ;;
+    zdev)            shift; cmd_zen_dev "$@" ;;
     *) echo "zctl: unknown subcommand '$1'" >&2; exit 2 ;;
 esac
