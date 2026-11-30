@@ -41,8 +41,12 @@ check "copr vendor override" grep -q '^distribution = fedora$' /usr/share/dnf/pl
 check "zctl syntax"               bash -n /usr/bin/zctl
 check "zctl executable"           test -x /usr/bin/zctl
 check "zctl help"                 zctl help
-check "zctl cron"                 test -f /etc/cron.d/zctl
-check "zctl cron wiring"          grep -q 'root /usr/bin/zctl check' /etc/cron.d/zctl
+check "zctl check timer unit"     test -f /usr/lib/systemd/system/zctl-check.timer
+check "zctl check timer enabled"  test -e /etc/systemd/system/timers.target.wants/zctl-check.timer
+check "zctl check timer daily"    grep -q '^OnCalendar=daily$' /usr/lib/systemd/system/zctl-check.timer
+check "zctl check timer persisted" grep -q '^Persistent=true$' /usr/lib/systemd/system/zctl-check.timer
+check "zctl check service rc1 ok" grep -q '^SuccessExitStatus=1$' /usr/lib/systemd/system/zctl-check.service
+check "zctl check service retry"  grep -q '^Restart=on-failure$' /usr/lib/systemd/system/zctl-check.service
 
 check "bootc on PATH"                command -v bootc
 check "jq on PATH"                   command -v jq

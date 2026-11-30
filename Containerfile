@@ -1,9 +1,11 @@
+ARG FEDORA_VER=45
+
 FROM scratch AS build_ctx
 COPY build_scripts /build_scripts
 
-FROM quay.io/fedora-ostree-desktops/kinoite:45
+FROM quay.io/fedora-ostree-desktops/kinoite:${FEDORA_VER}
 
-ARG FEDORA_VER=45
+ARG FEDORA_VER
 ENV FEDORA_VER="${FEDORA_VER}"
 
 # System-wide metadata
@@ -65,10 +67,11 @@ COPY files/usr/lib/systemd/system/systemd-remount-fs.service.d/10-composefs-skip
 # sysusers: declare docker group (docker-ce creates it via scriptlet) 
 COPY files/usr/lib/sysusers.d/zen-bootc.conf /usr/lib/sysusers.d/zen-bootc.conf
 
-# zctl: upgrade check/status/apply CLI + weekly cron
+# zctl: upgrade check/status/apply CLI + daily check timer
 COPY files/usr/bin/zctl /usr/bin/zctl
-COPY files/etc/cron.d/zctl /etc/cron.d/zctl
-RUN chmod 0755 /usr/bin/zctl && chmod 0644 /etc/cron.d/zctl
+COPY files/usr/lib/systemd/system/zctl-check.service /usr/lib/systemd/system/zctl-check.service
+COPY files/usr/lib/systemd/system/zctl-check.timer /usr/lib/systemd/system/zctl-check.timer
+RUN chmod 0755 /usr/bin/zctl && chmod 0644 /usr/lib/systemd/system/zctl-check.timer && chmod 0644 /usr/lib/systemd/system/zctl-check.service
 
 # Clean Up
 RUN --mount=type=bind,from=build_ctx,source=/,target=/ctx \

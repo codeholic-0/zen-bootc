@@ -53,7 +53,7 @@ Installer ISO: Actions → "Publish ISO" (one role, no checkboxes), or
 ## Updates
 
 ```bash
-zctl check            # probe digest + download size; also via /etc/cron.d/zctl (Sat 22:00)
+zctl check            # probe digest + download size; also via zctl-check.timer (daily)
 zctl status           # tracking tag + running/staged digest + remote check
 zctl upgrade          # stage an update (manual only)
 zctl upgrade --apply
@@ -64,7 +64,7 @@ zctl zdev          # install/refresh user-local zdev (no sudo)
 ```
 
 Sudo is prompted for system commands except `zctl zdev` and `switch --list`;
-detection is cron-automated; applying is manual.
+detection is timer-automated; applying is manual.
 
 CA trust and crypto-policy backends are regenerated at boot after upgrades, so
 preserved `/etc` state doesn't go stale.
@@ -107,7 +107,7 @@ policy.json                        signed-ref policy shipped into the image
 cosign.pub                         public key for signature enforcement
 registries.d/                      registries.d snippet shipped into the image
 disk_config/iso-kde.toml           bootc-image-builder config for the ISO
-files/                             shipped files (zctl, cron, branding, drop-ins)
+files/                             shipped files (zctl, check timer, branding, drop-ins)
 zdev                            user-local dev tooling helper (fetched from raw main)
 zdev-install.sh                 fallback installer one-liner for zdev
 docs/iso.md                        ISO build + SourceForge guide

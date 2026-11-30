@@ -384,7 +384,7 @@ case "${1:-}" in
         echo "                  read-only, no elevation)"
         echo "  zdev         install/refresh user-local zdev into ~/.local/bin"
         echo "                  (raw main, sanity-checked; never uses sudo or touches /usr)"
-        echo "Sudo is prompted automatically for system commands; cron runs check as"
-        echo "root weekly (Sat 22:00). zdev is unsigned user tooling by design." ;;
+        echo "Sudo is prompted automatically for system commands; a systemd timer"
+        echo "runs check daily as root. zdev is unsigned user tooling by design." ;;
     *) echo "zctl: unknown subcommand '$1'" >&2; exit 2 ;;
 esac

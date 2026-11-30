@@ -22,6 +22,8 @@ dnf config-manager setopt \
 
 dnf config-manager setopt fedora-cisco-openh264.enabled=1
 
+# cockpit-bootc currently publishes only fedora-44 builds, so this chroot is
+# intentionally NOT derived from FEDORA_VER.
 dnf -y copr enable pbuchan-rh/cockpit-bootc fedora-44-x86_64
 
 dnf install -y \

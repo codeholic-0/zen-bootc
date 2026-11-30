@@ -21,11 +21,12 @@ systemctl enable \
     cockpit.socket \
     bootc-update-ca-trust.service \
     bootc-update-crypto-policies.service \
-    libvirtd \
-    virtqemud.socket \
-    virtnetworkd.socket \
-    virtstoraged.socket \
+    zctl-check.timer \
     -f
+
+# Virtualization Startup (enable when needed)
+# systemctl enable libvirtd virtqemud.socket virtnetworkd.socket virtstoraged.socket -f
+
 systemctl disable NetworkManager-wait-online.service -f
 systemctl mask NetworkManager-wait-online.service -f
 

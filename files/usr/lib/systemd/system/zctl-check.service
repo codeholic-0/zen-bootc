@@ -1,0 +1,13 @@
+[Unit]
+Description=Probe for ZenC OS image updates (does not apply)
+Wants=NetworkManager.service
+After=NetworkManager.service
+StartLimitIntervalSec=1h
+StartLimitBurst=6
+
+[Service]
+Type=oneshot
+SuccessExitStatus=1
+Restart=on-failure
+RestartSec=10m
+ExecStart=/usr/bin/zctl check

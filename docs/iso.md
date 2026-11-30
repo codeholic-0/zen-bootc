@@ -53,3 +53,11 @@ Boot → interactive Anaconda (locale, keyboard, timezone, partitioning, user).
 `%post`: `bootc switch` to `ghcr.io/codeholic-0/zen-bootc:latest` (network
 required). Flathub is baked into the image; optional user-local tooling is
 installed with `zctl zdev`.
+
+## Dual-boot GRUB (optional)
+
+[`user.cfg.example`](user.cfg.example) is a sample GRUB fragment for a Windows
+dual-boot theme/menu entry. It is not applied by the ISO or shipped in the
+image. Fill in the placeholder UUIDs and theme name, then adapt it to your
+bootloader setup before touching `/etc/grub.d/40_custom`; keep a backup of
+your existing GRUB config.

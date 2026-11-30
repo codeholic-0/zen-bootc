@@ -1,5 +1,11 @@
 set default="1"
 
+# OPTIONAL
+# Set GRUB THEME
+# mount -o remount,rw /boot : make /boot writeable
+# Add the theme
+# mount -o remount,ro /boot : make /boot read-only again; reboot
+
 insmod gfxterm
 insmod png
 insmod jpg
