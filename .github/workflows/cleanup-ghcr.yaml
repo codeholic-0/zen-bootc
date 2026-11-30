@@ -13,6 +13,11 @@ on:
         type: boolean
         required: true
         default: true
+      purge_legacy:
+        description: "Purge dated stable/dev/testing/minimal anchors from the backup branch"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   packages: write
@@ -29,7 +34,8 @@ jobs:
 
     steps:
       # Keep the rolling :latest tag + 5 dated rollback anchors.
-      # Legacy stable/testing/dev/minimal tags are deliberately left alone.
+      # Legacy rolling tags stay; dated legacy anchors are purged on demand
+      # via the purge_legacy dispatch input.
       - name: Retain latest images
         uses: dataaxiom/ghcr-cleanup-action@f092b48ba3b604b2a83690dc4b2bbb3392e1045f
         with:
@@ -39,6 +45,34 @@ jobs:
           use-regex: true
           keep-n-tagged: 5
           exclude-tags: '^latest$'
+          delete-untagged: false
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+      # One-off cleanup of backup-branch leftovers. Keeps the four rolling
+      # legacy tags, deletes only their dated anchors, and protects the
+      # current latest/staging images and their signatures.
+      - name: Purge legacy dated tags
+        if: inputs.purge_legacy
+        uses: dataaxiom/ghcr-cleanup-action@f092b48ba3b604b2a83690dc4b2bbb3392e1045f
+        with:
+          owner: codeholic-0
+          package: zen-bootc
+          delete-tags: '^(stable|dev|testing|minimal)-[0-9]{8}-[0-9a-f]{7}$'
+          use-regex: true
+          exclude-tags: '^(stable|dev|testing|minimal-latest|latest|latest-[0-9]{8}-[0-9a-f]{7}|staging-latest)$'
+          delete-untagged: false
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+      # Orphan detection can run before the parent deletion in a single
+      # action invocation, so make a second pass for the affected .sig tags.
+      - name: Purge newly orphaned cosign artifacts
+        if: inputs.purge_legacy
+        uses: dataaxiom/ghcr-cleanup-action@f092b48ba3b604b2a83690dc4b2bbb3392e1045f
+        with:
+          owner: codeholic-0
+          package: zen-bootc
+          delete-orphaned-images: true
+          exclude-tags: '^(stable|dev|testing|minimal-latest|latest|latest-[0-9]{8}-[0-9a-f]{7}|staging-latest)$'
           delete-untagged: false
           dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
 
