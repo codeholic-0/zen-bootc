@@ -29,8 +29,7 @@ Published at: `ghcr.io/codeholic-0/zen-bootc`
   (the stock Open VSX gallery was missing extensions).
 - Weekly rebuild (Sat ~18:05 UTC, `--pull=newer`) plus path-filtered CI.
 - `latest-YYYYMMDD-sha7` tags are immutable rollback anchors.
-- Weekly GHCR cleanup keeps `:latest` plus the 5 newest dated anchors; older
-  anchors are pruned (legacy flavor tags are left alone).
+- Weekly GHCR cleanup keeps `:latest` plus the 5 newest dated anchors; 
 - Installer ISO (manual dispatch) → SourceForge. See [`docs/iso.md`](docs/iso.md).
 
 ## Usage
@@ -87,6 +86,7 @@ curl -fsSL https://raw.githubusercontent.com/codeholic-0/zen-bootc/main/zdev-ins
 zdev            # list tools + install state
 zdev brew       # Homebrew (official installer)
 zdev idea       # IntelliJ IDEA CE (latest GitHub release)
+zdev helium     # Helium browser (latest GitHub release)
 zdev sdkman     # SDKMAN!
 zdev nvm        # nvm (latest GitHub release)
 zdev uv         # uv (official astral installer)

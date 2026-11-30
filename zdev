@@ -419,7 +419,7 @@ EOF
 }
 
 # rust/uv source builds invoke the system C linker — that lives in the
-# OS image (dev flavor), not user space. Detection only, not a failure.
+# OS image, not user space. Detection only, not a failure.
 has_cc() {
     command -v cc >/dev/null 2>&1 || command -v gcc >/dev/null 2>&1 \
         || command -v clang >/dev/null 2>&1
