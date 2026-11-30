@@ -57,7 +57,7 @@ jobs:
         with:
           owner: codeholic-0
           package: zen-bootc
-          delete-tags: '^(stable|dev|testing|minimal)-[0-9]{8}-[0-9a-f]{7}$'
+          delete-tags: '^((dev|stable|testing|minimal)-[0-9]{8}-[0-9a-f]{7}|minimal-latest-[0-9]{8}-[0-9a-f]{7})$'
           use-regex: true
           exclude-tags: '^(latest|latest-[0-9]{8}-[0-9a-f]{7}|staging-latest)$'
           delete-untagged: false
@@ -72,7 +72,7 @@ jobs:
           owner: codeholic-0
           package: zen-bootc
           delete-orphaned-images: true
-          exclude-tags: '^(stable|dev|testing|minimal-latest|latest|latest-[0-9]{8}-[0-9a-f]{7}|staging-latest)$'
+          exclude-tags: '^(latest|latest-[0-9]{8}-[0-9a-f]{7}|staging-latest|staging-latest-[0-9]{8}-[0-9a-f]{7}|dev|stable|testing|minimal-latest)$'
           delete-untagged: false
           dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
 
