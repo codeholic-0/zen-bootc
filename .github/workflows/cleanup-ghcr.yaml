@@ -59,7 +59,7 @@ jobs:
           package: zen-bootc
           delete-tags: '^(stable|dev|testing|minimal)-[0-9]{8}-[0-9a-f]{7}$'
           use-regex: true
-          exclude-tags: '^(stable|dev|testing|minimal-latest|latest|latest-[0-9]{8}-[0-9a-f]{7}|staging-latest)$'
+          exclude-tags: '^(latest|latest-[0-9]{8}-[0-9a-f]{7}|staging-latest)$'
           delete-untagged: false
           dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
 
