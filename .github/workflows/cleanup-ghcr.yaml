@@ -13,11 +13,6 @@ on:
         type: boolean
         required: true
         default: true
-      purge_legacy:
-        description: "Purge dated stable/dev/testing/minimal anchors from the backup branch"
-        type: boolean
-        required: false
-        default: false
 
 permissions:
   packages: write
@@ -34,8 +29,6 @@ jobs:
 
     steps:
       # Keep the rolling :latest tag + 5 dated rollback anchors.
-      # Backup-branch stable/dev/testing/minimal tags are purged on demand
-      # via the purge_legacy dispatch input.
       - name: Retain latest images
         uses: dataaxiom/ghcr-cleanup-action@f092b48ba3b604b2a83690dc4b2bbb3392e1045f
         with:
@@ -45,35 +38,6 @@ jobs:
           use-regex: true
           keep-n-tagged: 5
           exclude-tags: '^latest$'
-          delete-untagged: false
-          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
-
-      # One-off cleanup of backup-branch leftovers. Delete the whole legacy
-      # versions (rolling tag + dated anchor): unlinking just the dated alias
-      # from a multi-tag version makes GHCR return HTTP 400 on the placeholder
-      # deletion, so the tag survives. Current latest/staging stay protected.
-      - name: Purge legacy versions
-        if: inputs.purge_legacy
-        uses: dataaxiom/ghcr-cleanup-action@f092b48ba3b604b2a83690dc4b2bbb3392e1045f
-        with:
-          owner: codeholic-0
-          package: zen-bootc
-          delete-tags: '^sha256:(1ff9e681e73db1709bb345abcd77f66b16f3babe846b22c5dff214c441c4f582|e675a47ae8aae1cd9d0cb75ea4b7fd5838734d76d789409b091963a77e1469e5|7ac7dd66f4031261253df827f4f85fc994bff50c4ff6227f1c54f319a15819fa|67f6a8f97e85eaf3446e0ed7163adea2778af11a12f2e752694b9c343256fdca)$'
-          use-regex: true
-          exclude-tags: '^(latest|latest-[0-9]{8}-[0-9a-f]{7}|staging-latest)$'
-          delete-untagged: false
-          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
-
-      # Orphan detection can run before the parent deletion in a single
-      # action invocation, so make a second pass for the affected .sig tags.
-      - name: Purge newly orphaned cosign artifacts
-        if: inputs.purge_legacy
-        uses: dataaxiom/ghcr-cleanup-action@f092b48ba3b604b2a83690dc4b2bbb3392e1045f
-        with:
-          owner: codeholic-0
-          package: zen-bootc
-          delete-orphaned-images: true
-          exclude-tags: '^(latest|latest-[0-9]{8}-[0-9a-f]{7}|staging-latest)$'
           delete-untagged: false
           dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
 
