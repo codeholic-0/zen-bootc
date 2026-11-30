@@ -261,7 +261,10 @@ cmd_upgrade() {
 
 # --- switch: browse/roll to the single image's tags (manual, confirmed, policy-guarded) ---
 tags_list() {   # dated anchors only, newest first (rolling tag shown separately)
-    podman search --list-tags "$REPO" 2>/dev/null | awk '{print $2}' \
+    # Default podman search returns only 25 tags; legacy stable/dev/minimal
+    # and cosign .sig tags occupy that window on GHCR, hiding the latest-*
+    # anchors. Ask for enough results to include them all.
+    podman search --limit 1000 --list-tags "$REPO" 2>/dev/null | awk '{print $2}' \
         | grep -E '^latest-[0-9]{8}-[0-9a-f]{7}$' | LC_ALL=C sort -r
 }
 
