@@ -58,7 +58,7 @@ jobs:
         with:
           owner: codeholic-0
           package: zen-bootc
-          delete-tags: '^(stable|dev|testing|minimal-latest|minimal)(-[0-9]{8}-[0-9a-f]{7})?$'
+          delete-tags: '^(dev|stable|testing|minimal-latest)$|^(dev|stable|testing|minimal)-[0-9]{8}-[0-9a-f]{7}$'
           use-regex: true
           exclude-tags: '^(latest|latest-[0-9]{8}-[0-9a-f]{7}|staging-latest)$'
           delete-untagged: false
