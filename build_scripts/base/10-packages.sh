@@ -8,6 +8,7 @@ log_group "$(basename "$0")"
 KDE_REMOVE=(
     akonadi-server
     akonadi-server-mysql
+    mariadb
     fedora-bookmarks
     fedora-chromium-config
     fedora-chromium-config-kde
@@ -133,6 +134,7 @@ SYSTEM_UTILS=(
 
     #Adb
     android-tools
+    gvfs
 )
 
 DESKTOP_APPS=(
