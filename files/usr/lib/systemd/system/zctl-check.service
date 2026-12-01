@@ -1,5 +1,5 @@
 [Unit]
-Description=Probe for ZenC OS image updates (does not apply)
+Description=Probe for zen-bootc image updates (does not apply)
 Wants=NetworkManager.service
 After=NetworkManager.service
 StartLimitIntervalSec=1h

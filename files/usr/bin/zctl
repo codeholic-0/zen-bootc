@@ -559,7 +559,7 @@ cmd_zen_dev() {
 
 usage() {
     printf '%s\n' \
-        'zctl - ZenC OS image manager' \
+        'zctl - zen-bootc image manager' \
         '' \
         'Usage: zctl <command> [arg]' \
         '' \

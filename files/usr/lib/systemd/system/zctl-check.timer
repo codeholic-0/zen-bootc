@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily ZenC OS update check
+Description=Daily zen-bootc update check
 
 [Timer]
 OnCalendar=daily

@@ -1,4 +1,4 @@
-name: ZenC OS Image Publish
+name: Bootc Image Publish
 
 on:
   push:

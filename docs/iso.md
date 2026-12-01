@@ -18,8 +18,8 @@ upload uses rsync/sftp.
 
 ## Local build
 
-Use the pinned BIB digest; `bootc-image-builder:latest` is not interchangeable
-(it derives repos from `ID=zenc` and fails).
+Use the pinned BIB digest for reproducible builds; do not substitute
+`bootc-image-builder:latest`.
 
 ```bash
 sudo podman pull ghcr.io/codeholic-0/zen-bootc:latest

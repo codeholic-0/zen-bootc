@@ -11,7 +11,7 @@ ENV FEDORA_VER="${FEDORA_VER}"
 # System-wide metadata
 # OCI labels self-document the image on GHCR/tooling.
 LABEL org.opencontainers.image.title="zen-bootc" \
-      org.opencontainers.image.description="ZenC OS" \
+      org.opencontainers.image.description="Personal Immutable OS based on fedora kinoite" \
       org.opencontainers.image.vendor="codeholic-0" \
       org.opencontainers.image.licenses="GPL-3.0-or-later" \
       org.opencontainers.image.source="https://github.com/codeholic-0/zen-bootc" \
@@ -30,9 +30,6 @@ COPY --chmod=0755 files/usr/bin/zctl /usr/bin/zctl
 COPY --chmod=0644 files/usr/lib/systemd/system/zctl-check.service /usr/lib/systemd/system/zctl-check.service
 COPY --chmod=0644 files/usr/lib/systemd/system/zctl-check.timer /usr/lib/systemd/system/zctl-check.timer
 
-#COPR Vendor config
-COPY files/usr/share/dnf/plugins/copr.vendor.conf /usr/share/dnf/plugins/copr.vendor.conf
-
 # Plymouth boot splash
 # kargs side lives in files/usr/lib/bootc/kargs.d/10-plymouth.toml
 # (rhgb quiet, systemd.gpt_auto=0).
@@ -41,10 +38,6 @@ COPY files/usr/lib/bootc/kargs.d/10-plymouth.toml /usr/lib/bootc/kargs.d/10-plym
 # Custom Fetch Logo
 COPY files/etc/fastfetch/config.jsonc /etc/fastfetch/config.jsonc
 COPY files/usr/share/zen-bootc/branding/zenc.txt /usr/share/zen-bootc/branding/zenc.txt
-
-# Branding: ZenC OS 
-# /etc/os-release ships as ../usr/lib/os-release symlink (asserted below).
-COPY files/usr/lib/os-release /usr/lib/os-release
 
 # Docker daemon config
 COPY files/etc/docker/daemon.json /etc/docker/daemon.json
