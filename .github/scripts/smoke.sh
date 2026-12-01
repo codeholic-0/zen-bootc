@@ -83,7 +83,6 @@ check "autoconf on PATH"             command -v autoconf
 check "shellcheck on PATH"           command -v shellcheck
 check "xdg-terminal-exec on PATH"    command -v xdg-terminal-exec
 check "gh on PATH"                   command -v gh
-check "nvim on PATH"                 command -v nvim
 check "yq on PATH"                   command -v yq
 check "sqlite3 on PATH"              command -v sqlite3
 check "iverilog on PATH"             command -v iverilog
