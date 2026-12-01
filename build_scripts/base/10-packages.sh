@@ -11,6 +11,10 @@ KDE_REMOVE=(
     akonadi-server
     akonadi-server-mysql
     mariadb
+    mariadb-connector-c
+    mariadb-connector-c-config
+    mariadb-common
+    mariadb-errmsg
 
     # Fedora BS
     fedora-bookmarks
@@ -31,11 +35,6 @@ KDE_REMOVE=(
     kwrite
     krfb
     plasma-workspace-wallpapers
-
-    # Accessibility
-    orca
-    speech-dispatcher
-    qt6-qtspeech
 )
 
 dnf -y remove "${KDE_REMOVE[@]}"
