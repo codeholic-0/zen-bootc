@@ -107,6 +107,9 @@ SHELL_UTILS=(
     dos2unix
     plocate
     symlinks
+
+    # Symlinks
+    stow
 )
 
 CONTAINERS=(

@@ -42,6 +42,8 @@ COPY files/usr/share/zen-bootc/branding/zenc.txt /usr/share/zen-bootc/branding/z
 # Docker daemon config
 COPY files/etc/docker/daemon.json /etc/docker/daemon.json
 
+# Global zshenv setup for config dirs
+COPY files/etc/zshenv /etc/zshenv
 # Client-side signature verification
 # /etc/containers/ is the bootc-supported location (/usr/etc fails lint).
 # signedIdentity=matchRepository is required for cosign (signs the repo, not
