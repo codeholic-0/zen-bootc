@@ -11,10 +11,6 @@ KDE_REMOVE=(
     akonadi-server
     akonadi-server-mysql
     mariadb
-    mariadb-connector-c
-    mariadb-connector-c-config
-    mariadb-common
-    mariadb-errmsg
 
     # Fedora BS
     fedora-bookmarks
