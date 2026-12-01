@@ -66,9 +66,10 @@ zctl remove-rollback  # remove the non-booted rollback deployment
 zctl zdev          # install/refresh user-local zdev (no sudo)
 ```
 
-Sudo is prompted for system commands except `zctl zdev`, `switch --list`,
-`logs` and `doctor`; `zctl clean` only elevates the docker and system-flatpak
-steps. Detection is timer-automated; applying is manual.
+Sudo is prompted for system commands except `zctl zdev`, `switch --list` and
+`logs`; `zctl clean` only elevates the docker and system-flatpak steps, and
+`zctl doctor` only elevates its `bootc status` section. Detection is
+timer-automated; applying is manual.
 
 CA trust and crypto-policy backends are regenerated at boot after upgrades, so
 preserved `/etc` state doesn't go stale.

@@ -347,7 +347,8 @@ cmd_logs() {
     journalctl --no-hostname -b "$boot"
 }
 
-# cmd_doctor — read-only report; never elevates, never changes anything.
+# cmd_doctor — read-only report. Only the root-required bootc status call
+# elevates; user units and rootless podman stay in the invoking user's context.
 cmd_doctor() {
     [ "$#" -eq 0 ] || { echo "usage: zctl doctor" >&2; return 2; }
 
@@ -372,7 +373,7 @@ cmd_doctor() {
     echo
     echo "== bootc =="
     if command -v bootc >/dev/null 2>&1; then
-        bootc status --verbose 2>&1 || echo "  (bootc status failed; retry as root if needed)"
+        run_root bootc status --verbose 2>&1 || echo "  (bootc status failed)"
     else
         echo "  unavailable"
     fi
@@ -638,7 +639,7 @@ detail() {
                 '' \
                 'Shows: /usr/etc vs /etc local overrides, bootc status, flatpak' \
                 '       list, failed units (system + user), disk and podman df.' \
-                'Note:  never elevates and changes nothing.'
+                'Note:  read-only; bootc status uses sudo, other sections do not.'
             ;;
         switch)
             printf '%s\n' \
