@@ -3,7 +3,6 @@
 # into the image; self-updates via 'zdev update' from this repo's raw
 # main). Installs user-scoped tooling into $HOME via each tool's upstream
 # installer; never writes to /usr — image consistency is untouchable.
-# rc edits are idempotent and made for bash/zsh/fish login shells.
 set -u
 
 ZEN_DEV_RAW="https://raw.githubusercontent.com/codeholic-0/zen-bootc/main/zdev"
@@ -24,68 +23,18 @@ OPENCODE_BIN="$HOME/.opencode/bin/opencode"
 
 login_shell() { getent passwd "$(id -u)" | cut -d: -f7; }
 
-rc_for() {
-    case "$1" in
-        */bash) echo "$HOME/.bashrc" ;;
-        */zsh)  echo "$HOME/.zshrc" ;;
-        *)      return 1 ;;
-    esac
-}
-
-# rc_append FILE LINE — idempotent single-line append.
-rc_append() {
-    local f="$1" line="$2"
-    mkdir -p "$(dirname "$f")" && touch "$f"
-    grep -qF -- "$line" "$f" 2>/dev/null || printf '\n%s\n' "$line" >> "$f"
-}
-
-# brew_rc_for SHELL — brew also supports fish; other tools stay on bash/zsh.
-brew_rc_for() {
-    case "$1" in
-        */fish) echo "$HOME/.config/fish/config.fish" ;;
-        *)      rc_for "$1" ;;
-    esac
-}
-
-# brew_shellenv_line SHELL — one-line rc init. brew shellenv prepends its own
-# bin/sbin; we append instead so system binaries keep priority.
-brew_shellenv_line() {
-    case "$1" in
-        */fish) printf '%s' 'set -gx HOMEBREW_PREFIX /home/linuxbrew/.linuxbrew; set -gx HOMEBREW_CELLAR /home/linuxbrew/.linuxbrew/Cellar; set -gx HOMEBREW_REPOSITORY /home/linuxbrew/.linuxbrew/Homebrew; fish_add_path --append /home/linuxbrew/.linuxbrew/bin /home/linuxbrew/.linuxbrew/sbin' ;;
-        *)      cat <<'EOF'
-eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv | grep -Ev '\bPATH=')"; export PATH="$PATH:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin"
-EOF
-                ;;
-    esac
-}
-
-# wire_shellenv — idempotently add brew's rc init for the invoking shell.
-wire_shellenv() {
-    local shell rc line legacy tmp
+# sdkman/nvm only support bash and zsh; their installers handle their own
+# rc wiring.
+require_bash_zsh() {
+    local shell
     shell=$(login_shell)
-    if ! rc=$(brew_rc_for "$shell"); then
-        echo "zdev: unsupported shell '$shell' — add brew to PATH manually:" >&2
-        echo '  export PATH="$PATH:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin"' >&2
-        return 0
-    fi
-    # Replace the old prepending shellenv line, otherwise both lines stay and
-    # brew still shadows system binaries on shells opened from now on.
-    # shellcheck disable=SC2016
-    legacy='eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"'
-    if grep -qF -- "$legacy" "$rc" 2>/dev/null; then
-        tmp=$(mktemp) || return 1
-        grep -vF -- "$legacy" "$rc" > "$tmp" || true
-        cat "$tmp" > "$rc" || { rm -f "$tmp"; return 1; }
-        rm -f "$tmp"
-        echo "zdev: removed legacy brew shellenv line from $rc"
-    fi
-    line=$(brew_shellenv_line "$shell")
-    if grep -qF -- "$line" "$rc" 2>/dev/null; then
-        echo "zdev: brew shellenv already configured in $rc"
-        return 0
-    fi
-    rc_append "$rc" "$line" || return 1
-    echo "zdev: shellenv added to $rc (open a new shell)"
+    case "$shell" in
+        */bash|*/zsh) return 0 ;;
+        *)
+            echo "zdev: unsupported shell '$shell' — $1 targets bash/zsh, install manually" >&2
+            return 2
+            ;;
+    esac
 }
 
 # run_installer URL [ARGS...] — fetch an upstream installer over HTTPS,
@@ -124,8 +73,7 @@ installed() {
 }
 
 cmd_list() {
-    local shell rc t
-    has_cc || cc_note   # passive upfront inform; installs prompt for themselves
+    local shell t
     shell=$(login_shell)
     echo "zdev: login shell: $shell"
     for t in brew idea helium sdkman nvm uv opencode rust; do
@@ -155,30 +103,16 @@ cmd_update() {
 }
 
 cmd_brew() {
-    if installed brew; then
-        echo "zdev: brew already installed"
-        wire_shellenv || return 1
-        return 0
-    fi
-    # Shell-agnostic installer; shellenv wiring is handled separately.
+    if installed brew; then echo "zdev: brew already installed"; return 0; fi
+    # Official installer (interactive); it prints the PATH lines to follow.
     run_installer https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh || return 1
-    if ! installed brew; then
-        echo "zdev: installer finished but /home/linuxbrew/.linuxbrew/bin/brew is missing or not executable" >&2
-        return 1
-    fi
-    wire_shellenv || return 1
+    echo "zdev: follow the PATH instructions printed by the Homebrew installer"
 }
 
 # opencode — official installer
 cmd_opencode() {
     if installed opencode; then echo "zdev: opencode already installed"; return 0; fi
-    echo "zdev: installing opencode (official installer)..."
-    run_installer https://opencode.ai/v2/install || return 1
-    if ! installed opencode; then
-        echo "zdev: installer finished but $OPENCODE_BIN is missing or not executable" >&2
-        return 1
-    fi
-    echo "zdev: opencode installed ($OPENCODE_BIN — open a new shell)"
+    run_installer https://opencode.ai/v2/install
 }
 
 cmd_idea() {
@@ -482,90 +416,32 @@ EOF
     fi
 }
 
-# rust/uv source builds invoke the system C linker — that lives in the
-# OS image, not user space. Detection only, not a failure.
-has_cc() {
-    command -v cc >/dev/null 2>&1 || command -v gcc >/dev/null 2>&1 \
-        || command -v clang >/dev/null 2>&1
-}
-
-cc_note() {
-    echo "zdev: no C linker (cc/gcc) found — source builds will fail." >&2
-    echo "  zen-bootc ships gcc in the image; if unavailable, use a distrobox." >&2
-}
-
 cmd_uv() {
-    # astral's official installer — shell-agnostic, no rc edit needed
-    # (installs to ~/.local/bin, which is on PATH by default).
+    # astral's official installer (interactive; handles PATH itself).
     if installed uv; then echo "zdev: uv already installed"; return 0; fi
-    if ! has_cc; then
-        cc_note   # source-built sdist installs need a system linker
-        read -r -p "zdev: install anyway? [y/N] " a
-        case "$a" in y*|Y*) ;; *) echo "zdev: aborted" >&2; return 1 ;; esac
-    fi
-    echo "zdev: installing uv (official astral installer)..."
-    run_installer https://astral.sh/uv/install.sh || return 1
-    if [ -x "$HOME/.local/bin/uv" ]; then
-        echo "zdev: uv installed (~/.local/bin/uv)"
-    else
-        echo "zdev: uv installer finished but binary missing from ~/.local/bin" >&2
-        return 1
-    fi
+    run_installer https://astral.sh/uv/install.sh
 }
 
 cmd_rust() {
-    # rustup official installer — shell-agnostic (installs ~/.cargo + ~/.rustup;
-    # installer appends the env line to your rc itself).
+    # rustup official installer (interactive; handles PATH and rc itself).
     if installed rust; then echo "zdev: rust already installed"; return 0; fi
-    if ! has_cc; then
-        cc_note   # cargo invokes the system cc linker at build time
-        read -r -p "zdev: install anyway? [y/N] " a
-        case "$a" in y*|Y*) ;; *) echo "zdev: aborted" >&2; return 1 ;; esac
-    fi
-    echo "zdev: installing rust (official rustup installer)..."
-    run_installer https://sh.rustup.rs -y || return 1
-    if [ -x "$HOME/.cargo/bin/cargo" ]; then
-        echo "zdev: rust installed (cargo in ~/.cargo/bin — open a new shell)"
-    else
-        echo "zdev: rustup finished but cargo missing from ~/.cargo/bin" >&2
-        return 1
-    fi
+    run_installer https://sh.rustup.rs
 }
 
 cmd_sdkman() {
-    local rc
     if installed sdkman; then echo "zdev: sdkman already installed"; return 0; fi
-    rc=$(rc_for "$(login_shell)") || {
-        echo "zdev: unsupported shell '$(login_shell)' — sdkman targets bash/zsh, install manually" >&2
-        return 2
-    }
-    run_installer https://get.sdkman.io || return 1
-    if grep -q "sdkman-init.sh" "$rc"; then
-        echo "zdev: sdkman installed (init line in $rc — open a new shell)"
-    else
-        echo "zdev: sdkman installed but init line missing from $rc" >&2
-        return 1
-    fi
+    require_bash_zsh sdkman || return
+    run_installer https://get.sdkman.io
 }
 
 cmd_nvm() {
-    local rc ver
+    local ver
     if installed nvm; then echo "zdev: nvm already installed"; return 0; fi
-    rc=$(rc_for "$(login_shell)") || {
-        echo "zdev: unsupported shell '$(login_shell)' — nvm targets bash/zsh, install manually" >&2
-        return 2
-    }
+    require_bash_zsh nvm || return
     echo "zdev: resolving latest nvm release..."
     ver=$(curl --proto '=https' --proto-redir '=https' -fsSL "$NVM_API" | jq -r '.tag_name')
     [ -n "$ver" ] && [ "$ver" != "null" ] || { echo "zdev: could not resolve nvm version" >&2; return 1; }
-    echo "zdev: installing nvm $ver..."
-    run_installer "https://raw.githubusercontent.com/nvm-sh/nvm/$ver/install.sh" || return 1
-    if grep -q "NVM_DIR" "$rc"; then
-        echo "zdev: nvm $ver installed (init line in $rc — open a new shell)"
-    else
-        echo "zdev: nvm installed but init line missing from $rc" >&2
-        return 1
-    fi
+    run_installer "https://raw.githubusercontent.com/nvm-sh/nvm/$ver/install.sh"
 }
 
 case "${1:-list}" in
