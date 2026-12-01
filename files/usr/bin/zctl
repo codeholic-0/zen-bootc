@@ -17,6 +17,15 @@ dig() { jq -r "$1" 2>/dev/null; }
 for_sub() {
     [ "$(id -u)" -eq 0 ] || exec sudo -- "$SELF" "$@"
 }
+# run_root CMD... — elevate a single command, keeping the rest of the current
+# subcommand in the invoking user's context (user flatpaks/brew must stay user).
+run_root() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+    else
+        sudo -- "$@"
+    fi
+}
 save_state() { mkdir -p "$STATE_DIR" && printf '%s\n' "$1" > "$STATE_DIR/last-check"; }
 
 cmd_check() {
@@ -259,6 +268,189 @@ cmd_upgrade() {
     exec bootc upgrade
 }
 
+# clean_run / clean_root — dry-run plumbing for cmd_clean.
+clean_run() {
+    local dry="$1"; shift
+    if [ "$dry" -eq 1 ]; then
+        printf 'zctl: would run:'; printf ' %q' "$@"; printf '\n'
+    else
+        "$@"
+    fi
+}
+
+clean_root() {
+    local dry="$1"; shift
+    if [ "$dry" -eq 1 ]; then
+        printf 'zctl: would run (root):'; printf ' %q' "$@"; printf '\n'
+    else
+        run_root "$@"
+    fi
+}
+
+# cmd_clean — prune container, flatpak and brew leftovers. Podman, user
+# flatpaks and brew stay in the invoking user's context; docker and system
+# flatpaks are elevated per command.
+cmd_clean() {
+    [ "$#" -le 1 ] || { echo "usage: zctl clean [--dry-run]" >&2; return 2; }
+    local dry=0
+    case "${1:-}" in
+        '')        ;;
+        --dry-run) dry=1 ;;
+        *) echo "usage: zctl clean [--dry-run]" >&2; return 2 ;;
+    esac
+
+    if command -v podman >/dev/null 2>&1; then
+        clean_run "$dry" podman image prune -af
+        clean_run "$dry" podman volume prune -f
+    else
+        echo "zctl: podman not found; skipping container prune"
+    fi
+
+    if command -v docker >/dev/null 2>&1; then
+        clean_root "$dry" docker image prune -af
+        clean_root "$dry" docker volume prune -f
+    else
+        echo "zctl: docker not found; skipping docker prune"
+    fi
+
+    if command -v flatpak >/dev/null 2>&1; then
+        if flatpak remotes --system 2>/dev/null | grep -q .; then
+            clean_root "$dry" flatpak uninstall --system --unused -y
+        fi
+        if flatpak remotes --user 2>/dev/null | grep -q .; then
+            clean_run "$dry" flatpak uninstall --user --unused -y
+        fi
+    else
+        echo "zctl: flatpak not found; skipping flatpak cleanup"
+    fi
+
+    if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
+        clean_run "$dry" /home/linuxbrew/.linuxbrew/bin/brew autoremove
+        clean_run "$dry" /home/linuxbrew/.linuxbrew/bin/brew cleanup
+    else
+        echo "zctl: brew not found; skipping brew cleanup"
+    fi
+}
+
+cmd_logs() {
+    [ "$#" -le 1 ] || { echo "usage: zctl logs [-1]" >&2; return 2; }
+    local boot="0"
+    case "${1:-}" in
+        '')        ;;
+        -1|--last) boot="-1" ;;
+        -[0-9]*)   boot="$1" ;;
+        *) echo "usage: zctl logs [-1]" >&2; return 2 ;;
+    esac
+    command -v journalctl >/dev/null 2>&1 || {
+        echo "zctl: journalctl is required" >&2; return 1;
+    }
+    journalctl --no-hostname -b "$boot"
+}
+
+# cmd_doctor — read-only report; never elevates, never changes anything.
+cmd_doctor() {
+    [ "$#" -eq 0 ] || { echo "usage: zctl doctor" >&2; return 2; }
+
+    echo "== local overrides (/usr/etc vs /etc) =="
+    if [ -d /usr/etc ] && command -v diff >/dev/null 2>&1; then
+        diff -qr --suppress-common-lines \
+            --exclude 'passwd*' --exclude 'group*' --exclude 'subuid*' \
+            --exclude 'subgid*' --exclude 'machine-id' --exclude 'adjtime' \
+            --exclude 'fstab' --exclude 'system-connections' \
+            --exclude 'shadow*' --exclude 'gshadow*' --exclude 'ssh_host*' \
+            --exclude 'cmdline' --exclude 'crypttab' --exclude 'hostname' \
+            --exclude 'localtime' --exclude 'locale*' --exclude '*lock' \
+            --exclude '.updated' --exclude '*LOCK' --exclude 'vconsole*' \
+            --exclude '00-keyboard.conf' --exclude 'grub' \
+            --exclude 'system.control*' --exclude 'cdi' --exclude 'default.target' \
+            /usr/etc /etc 2>/dev/null \
+            | sed -e '/Binary files /d' -e '/Common subdirectories/d' || true
+    else
+        echo "  unavailable"
+    fi
+
+    echo
+    echo "== bootc =="
+    if command -v bootc >/dev/null 2>&1; then
+        bootc status --verbose 2>&1 || echo "  (bootc status failed; retry as root if needed)"
+    else
+        echo "  unavailable"
+    fi
+
+    echo
+    echo "== flatpaks =="
+    if command -v flatpak >/dev/null 2>&1; then
+        flatpak list --columns=application,version,options 2>&1 || echo "  (flatpak list failed)"
+    else
+        echo "  unavailable"
+    fi
+
+    echo
+    echo "== failed units =="
+    systemctl --failed --no-pager 2>&1 || true
+    systemctl --user --failed --no-pager 2>&1 || true
+
+    echo
+    echo "== disk =="
+    df -h / /var 2>&1 || true
+    if command -v podman >/dev/null 2>&1; then
+        podman system df 2>&1 || true
+    fi
+}
+
+# cmd_update_all — stage the image; --all also brings flatpaks and brew current.
+# Never reboots: applying a staged image stays an explicit decision.
+cmd_update_all() {
+    [ "$#" -le 1 ] || { echo "usage: zctl update [--all]" >&2; return 2; }
+    local all=0
+    case "${1:-}" in
+        '')     ;;
+        --all)  all=1 ;;
+        *) echo "usage: zctl update [--all]" >&2; return 2 ;;
+    esac
+
+    if [ "$all" -eq 0 ]; then
+        run_root bootc upgrade
+        return $?
+    fi
+
+    echo "zctl: staging image update..."
+    if ! run_root bootc upgrade; then
+        echo "zctl: bootc upgrade failed; skipping flatpak/brew updates" >&2
+        return 1
+    fi
+    echo "zctl: image staged (no reboot performed)"
+
+    if command -v flatpak >/dev/null 2>&1; then
+        if flatpak remotes --system 2>/dev/null | grep -q .; then
+            echo "zctl: updating system flatpaks..."
+            run_root flatpak update --system -y || echo "zctl: system flatpak update failed" >&2
+        else
+            echo "zctl: no system flatpak remotes; skipping"
+        fi
+        if flatpak remotes --user 2>/dev/null | grep -q .; then
+            echo "zctl: updating user flatpaks..."
+            flatpak update --user -y || echo "zctl: user flatpak update failed" >&2
+        else
+            echo "zctl: no user flatpak remotes; skipping"
+        fi
+    else
+        echo "zctl: flatpak not found; skipping"
+    fi
+
+    if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
+        echo "zctl: updating brew..."
+        if /home/linuxbrew/.linuxbrew/bin/brew update \
+            && /home/linuxbrew/.linuxbrew/bin/brew upgrade; then
+            :
+        else
+            echo "zctl: brew update/upgrade failed" >&2
+        fi
+    else
+        echo "zctl: brew not found; skipping"
+    fi
+}
+
 # --- switch: browse/roll to the single image's tags (manual, confirmed, policy-guarded) ---
 tags_list() {   # dated anchors only, newest first (rolling tag shown separately)
     podman search --limit 1000 --list-tags "$REPO" 2>/dev/null | awk '{print $2}' \
@@ -373,6 +565,10 @@ usage() {
         '  check             Probe for a newer image (rc1 = available)' \
         '  status            Show running / staged / rollback state' \
         '  upgrade [--apply] Stage the latest image; --apply reboots into it' \
+        '  update [--all]    Stage; --all also updates flatpaks and brew' \
+        '  clean [--dry-run] Prune podman/docker/flatpak/brew leftovers' \
+        '  logs [-1]         Journal for this or the previous boot' \
+        '  doctor            Read-only overrides / bootc / flatpak / disk report' \
         '  switch [--list|<tag>] Switch to :latest or a dated anchor' \
         '  remove-rollback   Delete the rollback deployment' \
         '  zdev              Install user-local dev tooling' \
@@ -408,6 +604,41 @@ detail() {
                 'Usage: zctl upgrade [--apply]' \
                 'Runs:  bootc upgrade (with --apply: bootc upgrade --apply)' \
                 'Note:  --apply reboots into the staged image; never automatic.'
+            ;;
+        update)
+            printf '%s\n' \
+                'zctl update - stage the image, optionally with everything else' \
+                '' \
+                'Usage: zctl update [--all]' \
+                'Runs:  bootc upgrade; with --all also flatpak update (system' \
+                '       and user) and brew update/upgrade when installed.' \
+                'Note:  never reboots; use zctl upgrade --apply to apply.'
+            ;;
+        clean)
+            printf '%s\n' \
+                'zctl clean - prune container, flatpak and brew leftovers' \
+                '' \
+                'Usage: zctl clean [--dry-run]' \
+                'Prunes: podman images/volumes, docker images/volumes, unused' \
+                '        flatpaks, brew autoremove/cleanup.' \
+                'Note:  docker and system flatpaks use sudo; podman, user' \
+                '       flatpaks and brew stay in the invoking user context.'
+            ;;
+        logs)
+            printf '%s\n' \
+                'zctl logs - show the system journal' \
+                '' \
+                'Usage: zctl logs [-1]' \
+                'Runs:  journalctl --no-hostname -b 0 (or -b -1 for -1)' \
+                'Note:  read-only; no elevation.'
+            ;;
+        doctor)
+            printf '%s\n' \
+                'zctl doctor - read-only system diagnostics' \
+                '' \
+                'Shows: /usr/etc vs /etc local overrides, bootc status, flatpak' \
+                '       list, failed units (system + user), disk and podman df.' \
+                'Note:  never elevates and changes nothing.'
             ;;
         switch)
             printf '%s\n' \
@@ -455,7 +686,7 @@ case "${1:-}" in
         usage
         exit 0
         ;;
-    check|status|remove-rollback|upgrade|switch|zdev)
+    check|status|remove-rollback|upgrade|update|clean|logs|doctor|switch|zdev)
         for arg in "${@:2}"; do
             case "$arg" in
                 -h|--help) detail "$1"; exit $? ;;
@@ -469,6 +700,10 @@ case "${1:-}" in
     status)          shift; cmd_status "$@" ;;
     remove-rollback) shift; cmd_remove_rollback "$@" ;;
     upgrade)         shift; cmd_upgrade "$@" ;;
+    update)          shift; cmd_update_all "$@" ;;
+    clean)           shift; cmd_clean "$@" ;;
+    logs)            shift; cmd_logs "$@" ;;
+    doctor)          shift; cmd_doctor "$@" ;;
     switch)          shift; cmd_switch "$@" ;;
     zdev)            shift; cmd_zen_dev "$@" ;;
     *) echo "zctl: unknown subcommand '$1'" >&2; exit 2 ;;

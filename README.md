@@ -56,14 +56,19 @@ zctl check            # probe digest + download size; also via zctl-check.timer 
 zctl status           # tracking tag + running/staged digest + remote check
 zctl upgrade          # stage an update (manual only)
 zctl upgrade --apply
+zctl update --all     # stage + flatpaks (system/user) + brew; no reboot
+zctl clean [--dry-run] # prune podman/docker/flatpak/brew leftovers
+zctl logs [-1]        # journal for this (-1: previous) boot
+zctl doctor           # read-only overrides / bootc / flatpak / disk report
 zctl switch           # browse :latest and dated anchors, probe, confirm → bootc switch
 zctl switch --list    # read-only listing, no elevation
 zctl remove-rollback  # remove the non-booted rollback deployment
 zctl zdev          # install/refresh user-local zdev (no sudo)
 ```
 
-Sudo is prompted for system commands except `zctl zdev` and `switch --list`;
-detection is timer-automated; applying is manual.
+Sudo is prompted for system commands except `zctl zdev`, `switch --list`,
+`logs` and `doctor`; `zctl clean` only elevates the docker and system-flatpak
+steps. Detection is timer-automated; applying is manual.
 
 CA trust and crypto-policy backends are regenerated at boot after upgrades, so
 preserved `/etc` state doesn't go stale.
