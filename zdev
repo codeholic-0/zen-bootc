@@ -20,6 +20,8 @@ HELIUM_DIR="$HOME/.local/opt/helium"
 HELIUM_BIN="$HOME/.local/bin/helium"
 HELIUM_DESKTOP="$HOME/.local/share/applications/helium.desktop"
 
+OPENCODE_BIN="$HOME/.opencode/bin/opencode"
+
 login_shell() { getent passwd "$(id -u)" | cut -d: -f7; }
 
 rc_for() {
@@ -116,6 +118,7 @@ installed() {
         sdkman) [ -d "$HOME/.sdkman/bin" ] ;;
         nvm)    [ -d "$HOME/.nvm" ] ;;
         uv)     [ -x "$HOME/.local/bin/uv" ] ;;
+        opencode) [ -x "$OPENCODE_BIN" ] ;;
         rust)   [ -x "$HOME/.cargo/bin/cargo" ] ;;
     esac
 }
@@ -125,11 +128,11 @@ cmd_list() {
     has_cc || cc_note   # passive upfront inform; installs prompt for themselves
     shell=$(login_shell)
     echo "zdev: login shell: $shell"
-    for t in brew idea helium sdkman nvm uv rust; do
+    for t in brew idea helium sdkman nvm uv opencode rust; do
         if installed "$t"; then st="installed"; else st="-"; fi
         printf '  %-8s %s\n' "$t" "$st"
     done
-    echo "usage: zdev [brew|idea|helium|sdkman|nvm|uv|rust|update|list]"
+    echo "usage: zdev [brew|idea|helium|sdkman|nvm|uv|opencode|rust|update|list]"
     echo "       zdev helium [--check|--force]"
 }
 
@@ -164,6 +167,18 @@ cmd_brew() {
         return 1
     fi
     wire_shellenv || return 1
+}
+
+# opencode — official installer
+cmd_opencode() {
+    if installed opencode; then echo "zdev: opencode already installed"; return 0; fi
+    echo "zdev: installing opencode (official installer)..."
+    run_installer https://opencode.ai/v2/install || return 1
+    if ! installed opencode; then
+        echo "zdev: installer finished but $OPENCODE_BIN is missing or not executable" >&2
+        return 1
+    fi
+    echo "zdev: opencode installed ($OPENCODE_BIN — open a new shell)"
 }
 
 cmd_idea() {
@@ -561,6 +576,7 @@ case "${1:-list}" in
     sdkman)    shift; cmd_sdkman "$@" ;;
     nvm)       shift; cmd_nvm "$@" ;;
     uv)        shift; cmd_uv "$@" ;;
+    opencode)  shift; cmd_opencode "$@" ;;
     rust)      shift; cmd_rust "$@" ;;
     update)    shift; cmd_update "$@" ;;
     help|-h|--help) cmd_list ;;

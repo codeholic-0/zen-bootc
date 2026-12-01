@@ -47,11 +47,11 @@ zctl zdev
 # fallback: curl -fsSL https://raw.githubusercontent.com/codeholic-0/zen-bootc/main/zdev-install.sh | bash
 
 zdev                       # list tools
-zdev <brew|idea|helium|sdkman|nvm|uv|rust>
+zdev <brew|idea|helium|sdkman|nvm|uv|opencode|rust>
 zdev update                # self-update from raw main
 ```
 
-bash/zsh get rc lines; brew also wires fish. Remove brew with:
+bash/zsh get rc lines; brew and opencode also handle fish. Remove brew with:
 `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/uninstall.sh)"`.
 
 ## Layout
