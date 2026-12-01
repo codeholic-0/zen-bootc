@@ -6,13 +6,25 @@ require_root
 log_group "$(basename "$0")"
 
 KDE_REMOVE=(
+
+    # KDE PIM BS
     akonadi-server
     akonadi-server-mysql
     mariadb
+    mariadb-connector-c
+    mariadb-connector-c-config
+    mariadb-common
+    mariadb-errmsg
+
+    # Fedora BS
     fedora-bookmarks
     fedora-chromium-config
     fedora-chromium-config-kde
+
+    # Unused browser
     firefox
+
+    # Plasma Bloat
     kcharselect
     khelpcenter
     plasma-discover
@@ -23,6 +35,11 @@ KDE_REMOVE=(
     kwrite
     krfb
     plasma-workspace-wallpapers
+
+    # Accessibility
+    orca
+    speech-dispatcher
+    qt6-qtspeech
 )
 
 dnf -y remove "${KDE_REMOVE[@]}"
@@ -46,7 +63,6 @@ DEV_DEPS=(
     gdb
 
     # Editors & IDEs
-    neovim
     codium
     kate
     tmux
