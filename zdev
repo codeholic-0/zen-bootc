@@ -3,7 +3,7 @@
 # into the image; self-updates via 'zdev update' from this repo's raw
 # main). Installs user-scoped tooling into $HOME via each tool's upstream
 # installer; never writes to /usr — image consistency is untouchable.
-# rc edits are idempotent and only made for bash/zsh login shells.
+# rc edits are idempotent and made for bash/zsh/fish login shells.
 set -u
 
 ZEN_DEV_RAW="https://raw.githubusercontent.com/codeholic-0/zen-bootc/main/zdev"
@@ -35,6 +35,55 @@ rc_append() {
     local f="$1" line="$2"
     mkdir -p "$(dirname "$f")" && touch "$f"
     grep -qF -- "$line" "$f" 2>/dev/null || printf '\n%s\n' "$line" >> "$f"
+}
+
+# brew_rc_for SHELL — brew also supports fish; other tools stay on bash/zsh.
+brew_rc_for() {
+    case "$1" in
+        */fish) echo "$HOME/.config/fish/config.fish" ;;
+        *)      rc_for "$1" ;;
+    esac
+}
+
+# brew_shellenv_line SHELL — one-line rc init. brew shellenv prepends its own
+# bin/sbin; we append instead so system binaries keep priority.
+brew_shellenv_line() {
+    case "$1" in
+        */fish) printf '%s' 'set -gx HOMEBREW_PREFIX /home/linuxbrew/.linuxbrew; set -gx HOMEBREW_CELLAR /home/linuxbrew/.linuxbrew/Cellar; set -gx HOMEBREW_REPOSITORY /home/linuxbrew/.linuxbrew/Homebrew; fish_add_path --append /home/linuxbrew/.linuxbrew/bin /home/linuxbrew/.linuxbrew/sbin' ;;
+        *)      cat <<'EOF'
+eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv | grep -Ev '\bPATH=')"; export PATH="$PATH:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin"
+EOF
+                ;;
+    esac
+}
+
+# wire_shellenv — idempotently add brew's rc init for the invoking shell.
+wire_shellenv() {
+    local shell rc line legacy tmp
+    shell=$(login_shell)
+    if ! rc=$(brew_rc_for "$shell"); then
+        echo "zdev: unsupported shell '$shell' — add brew to PATH manually:" >&2
+        echo '  export PATH="$PATH:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin"' >&2
+        return 0
+    fi
+    # Replace the old prepending shellenv line, otherwise both lines stay and
+    # brew still shadows system binaries on shells opened from now on.
+    # shellcheck disable=SC2016
+    legacy='eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"'
+    if grep -qF -- "$legacy" "$rc" 2>/dev/null; then
+        tmp=$(mktemp) || return 1
+        grep -vF -- "$legacy" "$rc" > "$tmp" || true
+        cat "$tmp" > "$rc" || { rm -f "$tmp"; return 1; }
+        rm -f "$tmp"
+        echo "zdev: removed legacy brew shellenv line from $rc"
+    fi
+    line=$(brew_shellenv_line "$shell")
+    if grep -qF -- "$line" "$rc" 2>/dev/null; then
+        echo "zdev: brew shellenv already configured in $rc"
+        return 0
+    fi
+    rc_append "$rc" "$line" || return 1
+    echo "zdev: shellenv added to $rc (open a new shell)"
 }
 
 # run_installer URL [ARGS...] — fetch an upstream installer over HTTPS,
@@ -103,18 +152,18 @@ cmd_update() {
 }
 
 cmd_brew() {
-    local rc line
-    if installed brew; then echo "zdev: brew already installed"; return 0; fi
-    # Shell-agnostic installer; only bash/zsh get the automatic rc edit.
-    rc=$(rc_for "$(login_shell)") \
-        || echo "zdev: unsupported shell — wire brew shellenv manually" >&2
-    run_installer https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh || return 1
-    if [ -n "${rc:-}" ]; then
-        # shellcheck disable=SC2016
-        line='eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"'
-        rc_append "$rc" "$line"
-        grep -qF -- "$line" "$rc" && echo "zdev: shellenv added to $rc (open a new shell)"
+    if installed brew; then
+        echo "zdev: brew already installed"
+        wire_shellenv || return 1
+        return 0
     fi
+    # Shell-agnostic installer; shellenv wiring is handled separately.
+    run_installer https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh || return 1
+    if ! installed brew; then
+        echo "zdev: installer finished but /home/linuxbrew/.linuxbrew/bin/brew is missing or not executable" >&2
+        return 1
+    fi
+    wire_shellenv || return 1
 }
 
 cmd_idea() {

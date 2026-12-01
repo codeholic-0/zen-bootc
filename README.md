@@ -70,10 +70,11 @@ preserved `/etc` state doesn't go stale.
 
 ## zdev (user-local tooling)
 
-`zdev` installs optional dev tooling into `$HOME` via each tool's official
-upstream installer — never baked into the image, never touches `/usr`.
-Run `zctl zdev` on any install (no sudo; refuses sudo/root, writes only
-to `$HOME`).
+`zdev` installs optional dev tooling via each tool's official upstream
+installer — never baked into the image, never touches `/usr`. Everything
+except Homebrew lands in `$HOME`; `zdev brew` uses the official Linux prefix
+`/home/linuxbrew/.linuxbrew` and may prompt for sudo.
+Run `zctl zdev` on any install (no sudo; refuses sudo/root).
 Fallback one-liner:
 
 ```bash
@@ -95,8 +96,10 @@ zdev update     # self-update zdev from this repo
 ```
 
 Versions resolve live from upstream at install time — nothing pinned.
-bash/zsh login shells get rc init lines automatically; other shells:
-idea/uv/rust/brew work anywhere, sdkman/nvm abort.
+bash/zsh get rc init lines automatically; brew also wires up fish. For other
+shells, idea/uv/rust/brew work anywhere (brew prints the manual PATH command),
+sdkman/nvm abort. To remove Homebrew later:
+`/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/uninstall.sh)"`.
 
 ## Repo layout
 
