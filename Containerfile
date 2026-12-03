@@ -61,6 +61,16 @@ COPY files/usr/lib/systemd/system/systemd-remount-fs.service.d/10-composefs-skip
 COPY files/usr/lib/systemd/system/fstrim.service.d/workaround-no-root-trim.conf \
      /usr/lib/systemd/system/fstrim.service.d/workaround-no-root-trim.conf
 
+# Clear tty1-tty6 at logout/shutdown so VT handover input is not left in the
+# scrollback (password-in-VT leak).
+COPY --chmod=0755 files/usr/libexec/zen-clear-vt /usr/libexec/zen-clear-vt
+COPY --chmod=0644 files/usr/lib/systemd/system/zen-clear-vt.service \
+     /usr/lib/systemd/system/zen-clear-vt.service
+COPY --chmod=0644 files/usr/lib/systemd/system/session-.scope.d/10-clear-vt.conf \
+     /usr/lib/systemd/system/session-.scope.d/10-clear-vt.conf
+COPY --chmod=0644 files/usr/lib/systemd/system/user@.service.d/10-clear-vt.conf \
+     /usr/lib/systemd/system/user@.service.d/10-clear-vt.conf
+
 # sysusers: declare docker group (docker-ce creates it via scriptlet) 
 COPY files/usr/lib/sysusers.d/zen-bootc.conf /usr/lib/sysusers.d/zen-bootc.conf
 

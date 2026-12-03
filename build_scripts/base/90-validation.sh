@@ -32,6 +32,7 @@ systemctl is-enabled crond.service >/dev/null
 systemctl is-enabled bootc-update-ca-trust.service >/dev/null
 systemctl is-enabled bootc-update-crypto-policies.service >/dev/null
 systemctl is-enabled zctl-check.timer >/dev/null
+systemctl is-enabled zen-clear-vt.service >/dev/null
 
 flatpak remote-list --system | grep -q flathub
 

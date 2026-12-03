@@ -22,6 +22,7 @@ systemctl enable \
     bootc-update-ca-trust.service \
     bootc-update-crypto-policies.service \
     zctl-check.timer \
+    zen-clear-vt.service \
     -f
 
 # Virtualization Startup (enable when needed)

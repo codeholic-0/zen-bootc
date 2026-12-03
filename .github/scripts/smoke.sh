@@ -69,6 +69,13 @@ check "podman socket enabled"        test -e /etc/systemd/system/sockets.target.
 check "fstrim sysroot drop-in"       test -f /usr/lib/systemd/system/fstrim.service.d/workaround-no-root-trim.conf
 check "fstrim trims mountinfo"       grep -q '^ExecStart=/usr/bin/fstrim --listed-in /proc/self/mountinfo' /usr/lib/systemd/system/fstrim.service.d/workaround-no-root-trim.conf
 
+# VT clearing: stop password-in-VT leakage at logout/shutdown.
+check "clear-vt helper"              test -x /usr/libexec/zen-clear-vt
+check "clear-vt unit"                test -f /usr/lib/systemd/system/zen-clear-vt.service
+check "clear-vt enabled"             test -e /etc/systemd/system/graphical.target.wants/zen-clear-vt.service
+check "clear-vt session order"       test -f /usr/lib/systemd/system/session-.scope.d/10-clear-vt.conf
+check "clear-vt user order"          test -f /usr/lib/systemd/system/user@.service.d/10-clear-vt.conf
+
 # --- Toolchain (baked into the only image) ---
 check "gcc on PATH"                  command -v gcc
 check "g++ on PATH"                  command -v g++

@@ -268,6 +268,17 @@ cmd_upgrade() {
     exec bootc upgrade
 }
 
+cmd_rollback() {
+    for_sub rollback "$@"
+    if [ "${1:-}" = "--apply" ]; then
+        exec bootc rollback --apply
+    elif [ "$#" -gt 0 ]; then
+        echo "usage: zctl rollback [--apply]" >&2
+        exit 2
+    fi
+    exec bootc rollback
+}
+
 # clean_run / clean_root — dry-run plumbing for cmd_clean.
 clean_run() {
     local dry="$1"; shift
@@ -576,6 +587,7 @@ usage() {
         '  status            Show running / staged / rollback state' \
         '  upgrade [--apply] Stage the latest image; --apply reboots into it' \
         '  update [--all]    Stage; --all also updates flatpaks and brew' \
+        '  rollback [--apply] Queue the previous deployment; --apply reboots' \
         '  clean [--dry-run] Prune containers, flatpaks, ostree cache, brew' \
         '  logs [-1]         Journal for this or the previous boot' \
         '  doctor            Read-only overrides / bootc / flatpak / disk report' \
@@ -623,6 +635,14 @@ detail() {
                 'Runs:  bootc upgrade; with --all also flatpak update (system' \
                 '       and user) and brew update/upgrade when installed.' \
                 'Note:  never reboots; use zctl upgrade --apply to apply.'
+            ;;
+        rollback)
+            printf '%s\n' \
+                'zctl rollback - queue the previous deployment for the next boot' \
+                '' \
+                'Usage: zctl rollback [--apply]' \
+                'Runs:  bootc rollback (with --apply: also reboots into it)' \
+                'Note:  discards a staged upgrade; /etc reverts with the deployment.'
             ;;
         clean)
             printf '%s\n' \
@@ -698,7 +718,7 @@ case "${1:-}" in
         usage
         exit 0
         ;;
-    check|status|remove-rollback|upgrade|update|clean|logs|doctor|switch|zdev)
+    check|status|remove-rollback|upgrade|update|rollback|clean|logs|doctor|switch|zdev)
         for arg in "${@:2}"; do
             case "$arg" in
                 -h|--help) detail "$1"; exit $? ;;
@@ -713,6 +733,7 @@ case "${1:-}" in
     remove-rollback) shift; cmd_remove_rollback "$@" ;;
     upgrade)         shift; cmd_upgrade "$@" ;;
     update)          shift; cmd_update_all "$@" ;;
+    rollback)        shift; cmd_rollback "$@" ;;
     clean)           shift; cmd_clean "$@" ;;
     logs)            shift; cmd_logs "$@" ;;
     doctor)          shift; cmd_doctor "$@" ;;

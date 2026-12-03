@@ -24,6 +24,7 @@ ISO: Actions → "Publish ISO" (no inputs), or
 zctl check                 # probe (also daily timer)
 zctl status                # running / staged / remote
 zctl upgrade               # stage; --apply reboots
+zctl rollback [--apply]    # boot previous; --apply reboots
 zctl update --all          # stage + flatpaks + brew; no reboot
 zctl clean [--dry-run]     # prune containers / flatpaks / ostree / brew
 zctl logs [-1]             # journal; -1 = previous boot
