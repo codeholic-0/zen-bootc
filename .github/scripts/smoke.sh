@@ -65,6 +65,10 @@ check "crypto-policy regen enabled"  test -e /etc/systemd/system/sysinit.target.
 check "docker socket enabled"        test -e /etc/systemd/system/sockets.target.wants/docker.socket
 check "podman socket enabled"        test -e /etc/systemd/system/sockets.target.wants/podman.socket
 
+# fstrim must trim /sysroot (physical root device), not just /etc/fstab entries.
+check "fstrim sysroot drop-in"       test -f /usr/lib/systemd/system/fstrim.service.d/workaround-no-root-trim.conf
+check "fstrim trims mountinfo"       grep -q '^ExecStart=/usr/bin/fstrim --listed-in /proc/self/mountinfo' /usr/lib/systemd/system/fstrim.service.d/workaround-no-root-trim.conf
+
 # --- Toolchain (baked into the only image) ---
 check "gcc on PATH"                  command -v gcc
 check "g++ on PATH"                  command -v g++

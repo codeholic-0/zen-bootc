@@ -57,6 +57,10 @@ COPY registries.d/zen-bootc.yaml /etc/containers/registries.d/zen-bootc.yaml
 COPY files/usr/lib/systemd/system/systemd-remount-fs.service.d/10-composefs-skip.conf \
      /usr/lib/systemd/system/systemd-remount-fs.service.d/10-composefs-skip.conf
 
+# fstrim: trim /sysroot (the physical root device); composefs / has no trim.
+COPY files/usr/lib/systemd/system/fstrim.service.d/workaround-no-root-trim.conf \
+     /usr/lib/systemd/system/fstrim.service.d/workaround-no-root-trim.conf
+
 # sysusers: declare docker group (docker-ce creates it via scriptlet) 
 COPY files/usr/lib/sysusers.d/zen-bootc.conf /usr/lib/sysusers.d/zen-bootc.conf
 

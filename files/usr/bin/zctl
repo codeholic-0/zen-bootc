@@ -287,9 +287,9 @@ clean_root() {
     fi
 }
 
-# cmd_clean — prune container, flatpak and brew leftovers. Podman, user
-# flatpaks and brew stay in the invoking user's context; docker and system
-# flatpaks are elevated per command.
+# cmd_clean — prune container, flatpak, ostree cache and brew leftovers.
+# Podman, user flatpaks and brew stay in the invoking user's context; docker,
+# system flatpaks and rpm-ostree are elevated per command.
 cmd_clean() {
     [ "$#" -le 1 ] || { echo "usage: zctl clean [--dry-run]" >&2; return 2; }
     local dry=0
@@ -322,6 +322,15 @@ cmd_clean() {
         fi
     else
         echo "zctl: flatpak not found; skipping flatpak cleanup"
+    fi
+
+    # rpm-ostree: transient space from interrupted operations + cached
+    # rpm-md repodata. Never --pending/--rollback: staged updates and the
+    # rollback deployment are deliberate zctl operations.
+    if command -v rpm-ostree >/dev/null 2>&1; then
+        clean_root "$dry" rpm-ostree cleanup --base --repomd
+    else
+        echo "zctl: rpm-ostree not found; skipping ostree cache cleanup"
     fi
 
     if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
@@ -567,7 +576,7 @@ usage() {
         '  status            Show running / staged / rollback state' \
         '  upgrade [--apply] Stage the latest image; --apply reboots into it' \
         '  update [--all]    Stage; --all also updates flatpaks and brew' \
-        '  clean [--dry-run] Prune podman/docker/flatpak/brew leftovers' \
+        '  clean [--dry-run] Prune containers, flatpaks, ostree cache, brew' \
         '  logs [-1]         Journal for this or the previous boot' \
         '  doctor            Read-only overrides / bootc / flatpak / disk report' \
         '  switch [--list|<tag>] Switch to :latest or a dated anchor' \
@@ -617,13 +626,15 @@ detail() {
             ;;
         clean)
             printf '%s\n' \
-                'zctl clean - prune container, flatpak and brew leftovers' \
+                'zctl clean - prune container, flatpak, ostree and brew leftovers' \
                 '' \
                 'Usage: zctl clean [--dry-run]' \
                 'Prunes: podman images/volumes, docker images/volumes, unused' \
-                '        flatpaks, brew autoremove/cleanup.' \
-                'Note:  docker and system flatpaks use sudo; podman, user' \
-                '       flatpaks and brew stay in the invoking user context.'
+                '        flatpaks, rpm-ostree --base --repomd, brew autoremove/cleanup.' \
+                'Note:  docker, system flatpaks and rpm-ostree use sudo; podman,' \
+                '       user flatpaks and brew stay in the invoking user context.' \
+                '       --pending/--rollback are excluded: staged updates and the' \
+                '       rollback deployment are deliberate zctl operations.'
             ;;
         logs)
             printf '%s\n' \

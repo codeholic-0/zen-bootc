@@ -25,7 +25,7 @@ zctl check                 # probe (also daily timer)
 zctl status                # running / staged / remote
 zctl upgrade               # stage; --apply reboots
 zctl update --all          # stage + flatpaks + brew; no reboot
-zctl clean [--dry-run]     # prune containers / flatpaks / brew
+zctl clean [--dry-run]     # prune containers / flatpaks / ostree / brew
 zctl logs [-1]             # journal; -1 = previous boot
 zctl doctor                # read-only report; bootc needs sudo
 zctl switch [--list|<tag>] # browse / pin dated anchors
@@ -34,7 +34,7 @@ zctl zdev                  # install user-local zdev (no sudo)
 ```
 
 Sudo for system commands; exceptions: `zdev`, `switch --list`, `logs`.
-`clean` elevates only docker/system-flatpak steps; `doctor` only bootc.
+`clean` elevates only docker/system-flatpak/rpm-ostree steps; `doctor` only bootc.
 Nothing applies automatically.
 
 ## zdev
