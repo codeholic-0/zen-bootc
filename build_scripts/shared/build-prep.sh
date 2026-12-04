@@ -18,4 +18,8 @@ dnf -y install dnf5-plugins
 cp /etc/dnf/dnf.conf /etc/dnf/dnf.conf.bak
 dnf config-manager setopt keepcache=1 timeout=60
 
+# Keep zstd CLI and libzstd in lockstep during build transactions; a mismatch
+# can break dracut. Cleared in shared/cleanup.sh so it is not shipped.
+dnf versionlock add zstd libzstd
+
 log_group_end

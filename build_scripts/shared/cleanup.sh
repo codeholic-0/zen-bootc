@@ -10,6 +10,9 @@ if [ -f /etc/dnf/dnf.conf.bak ]; then
     mv /etc/dnf/dnf.conf.bak /etc/dnf/dnf.conf
 fi
 
+# Drop build-only version locks so they are not baked into the image.
+dnf versionlock clear
+
 # Remove known build residue. This RUN has no cache mount, so /var/cache/*
 # is committed residue, not the live libdnf5 cache.
 rm -rf \
