@@ -40,6 +40,8 @@ check "os-release VERSION_ID ${VER}" grep -q "^VERSION_ID=${VER}$" /etc/os-relea
 check "zctl syntax"               bash -n /usr/bin/zctl
 check "zctl executable"           test -x /usr/bin/zctl
 check "zctl help"                 zctl help
+check "zctl help rollback"        zctl help rollback
+check "zctl rollback --help"      zctl rollback --help
 check "zctl check timer unit"     test -f /usr/lib/systemd/system/zctl-check.timer
 check "zctl check timer enabled"  test -e /etc/systemd/system/timers.target.wants/zctl-check.timer
 check "zctl check timer daily"    grep -q '^OnCalendar=daily$' /usr/lib/systemd/system/zctl-check.timer
@@ -70,6 +72,9 @@ check "fstrim sysroot drop-in"       test -f /usr/lib/systemd/system/fstrim.serv
 check "fstrim trims mountinfo"       grep -q '^ExecStart=/usr/bin/fstrim --listed-in /proc/self/mountinfo' /usr/lib/systemd/system/fstrim.service.d/workaround-no-root-trim.conf
 
 # VT clearing: stop password-in-VT leakage at logout/shutdown.
+# The unit orders itself After=display-manager.service, an alias that only
+# exists while the display manager provides it and has been enabled.
+check "display-manager alias"        test -e /etc/systemd/system/display-manager.service
 check "clear-vt helper"              test -x /usr/libexec/zen-clear-vt
 check "clear-vt unit"                test -f /usr/lib/systemd/system/zen-clear-vt.service
 check "clear-vt enabled"             test -e /etc/systemd/system/graphical.target.wants/zen-clear-vt.service

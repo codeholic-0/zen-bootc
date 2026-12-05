@@ -20,6 +20,18 @@ done
 rpm -q --qf '%{VENDOR}\n' ffmpeg | grep -qi 'rpm fusion' \
     || { echo "ffmpeg is not from RPM Fusion" >&2; exit 1; }
 
+# Build-only DNF state must not ship: build-prep.sh tuning is undone by
+# cleanup.sh, which runs before this validation stage.
+[ ! -e /etc/dnf/dnf.conf.bak ] \
+    || { echo "build-only dnf.conf.bak shipped" >&2; exit 1; }
+if grep -q '^keepcache=1' /etc/dnf/dnf.conf 2>/dev/null; then
+    echo "build-only keepcache=1 shipped in dnf.conf" >&2; exit 1
+fi
+# `dnf versionlock clear` leaves an empty versionlock.toml, so assert there are
+# no pins left rather than asserting the file is absent.
+if [ -e /etc/dnf/versionlock.toml ] && grep -q 'zstd' /etc/dnf/versionlock.toml; then
+    echo "build-only zstd versionlock shipped" >&2; exit 1
+fi
 
 systemctl is-enabled NetworkManager.service >/dev/null
 systemctl is-enabled plasmalogin.service >/dev/null
