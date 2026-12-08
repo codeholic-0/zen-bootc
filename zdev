@@ -9,6 +9,10 @@ ZEN_DEV_RAW="https://raw.githubusercontent.com/codeholic-0/zen-bootc/main/zdev"
 
 NVM_API="https://api.github.com/repos/nvm-sh/nvm/releases/latest"
 
+# pnpm setup installs to PNPM_HOME (defaults follow XDG_DATA_HOME), linking
+# into $PNPM_HOME/bin on v12+ or directly into $PNPM_HOME on older releases.
+PNPM_HOME_DIR="${PNPM_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"
+
 # Fix: choose the porper page tag with named tags
 IDEA_API="https://api.github.com/repos/JetBrains/intellij-community/releases?per_page=100"
 IDEA_DIR="$HOME/.local/opt/idea"
@@ -66,6 +70,7 @@ installed() {
         helium) [ -x "$HELIUM_BIN" ] ;;
         sdkman) [ -d "$HOME/.sdkman/bin" ] ;;
         nvm)    [ -d "$HOME/.nvm" ] ;;
+        pnpm)   [ -x "$PNPM_HOME_DIR/bin/pnpm" ] || [ -x "$PNPM_HOME_DIR/pnpm" ] ;;
         uv)     [ -x "$HOME/.local/bin/uv" ] ;;
         opencode) [ -x "$OPENCODE_BIN" ] ;;
         rust)   [ -x "$HOME/.cargo/bin/cargo" ] ;;
@@ -76,11 +81,11 @@ cmd_list() {
     local shell t
     shell=$(login_shell)
     echo "zdev: login shell: $shell"
-    for t in brew idea helium sdkman nvm uv opencode rust; do
+    for t in brew idea helium sdkman nvm pnpm uv opencode rust; do
         if installed "$t"; then st="installed"; else st="-"; fi
         printf '  %-8s %s\n' "$t" "$st"
     done
-    echo "usage: zdev [brew|idea|helium|sdkman|nvm|uv|opencode|rust|update|list]"
+    echo "usage: zdev [brew|idea|helium|sdkman|nvm|pnpm|uv|opencode|rust|update|list]"
     echo "       zdev helium [--check|--force]"
 }
 
@@ -416,6 +421,12 @@ EOF
     fi
 }
 
+cmd_pnpm() {
+    # pnpm's official installer; it runs `pnpm setup` to wire PNPM_HOME/PATH.
+    if installed pnpm; then echo "zdev: pnpm already installed"; return 0; fi
+    run_installer https://get.pnpm.io/install.sh
+}
+
 cmd_uv() {
     # astral's official installer (interactive; handles PATH itself).
     if installed uv; then echo "zdev: uv already installed"; return 0; fi
@@ -455,6 +466,7 @@ case "${1:-list}" in
     helium)    shift; cmd_helium "$@" ;;
     sdkman)    shift; cmd_sdkman "$@" ;;
     nvm)       shift; cmd_nvm "$@" ;;
+    pnpm)      shift; cmd_pnpm "$@" ;;
     uv)        shift; cmd_uv "$@" ;;
     opencode)  shift; cmd_opencode "$@" ;;
     rust)      shift; cmd_rust "$@" ;;

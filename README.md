@@ -48,7 +48,7 @@ zctl zdev
 # fallback: curl -fsSL https://raw.githubusercontent.com/codeholic-0/zen-bootc/main/zdev-install.sh | bash
 
 zdev                       # list tools
-zdev <brew|idea|helium|sdkman|nvm|uv|opencode|rust>
+zdev <brew|idea|helium|sdkman|nvm|pnpm|uv|opencode|rust>
 zdev update                # self-update from raw main
 ```
 
