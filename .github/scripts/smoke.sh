@@ -55,7 +55,7 @@ check "jq on PATH"                   command -v jq
 # Fastfetch branding
 check "fastfetch config"             test -s /etc/fastfetch/config.jsonc
 check "fastfetch logo"               test -s /usr/share/zen-bootc/branding/zenc.txt
-check "fastfetch logo wired"         test -f "$(jq -r '.logo.source' /etc/fastfetch/config.jsonc)"
+check "fastfetch logo wired"         grep -qF '/usr/share/zen-bootc/branding/zenc.txt' /etc/fastfetch/config.jsonc
 check "fastfetch renders"            fastfetch --pipe false
 
 # Client-side signature verification
