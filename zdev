@@ -438,6 +438,10 @@ cmd_nvm() {
     local ver
     if installed nvm; then echo "zdev: nvm already installed"; return 0; fi
     require_bash_zsh nvm || return
+    export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+    if [ ! -d "$NVM_DIR" ]; then
+        mkdir -p "$NVM_DIR" || { echo "zdev: cannot create $NVM_DIR" >&2; return 1; }
+    fi
     echo "zdev: resolving latest nvm release..."
     ver=$(curl --proto '=https' --proto-redir '=https' -fsSL "$NVM_API" | jq -r '.tag_name')
     [ -n "$ver" ] && [ "$ver" != "null" ] || { echo "zdev: could not resolve nvm version" >&2; return 1; }
