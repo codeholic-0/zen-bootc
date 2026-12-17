@@ -10,3 +10,5 @@ repos:
       - id: check-merge-conflict
       - id: detect-private-key
       - id: check-added-large-files
+        # Vendored Nerd Font archives under fonts/ are intentional.
+        exclude: ^fonts/

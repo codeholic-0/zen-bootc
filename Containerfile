@@ -2,6 +2,8 @@ ARG FEDORA_VER=45
 
 FROM scratch AS build_ctx
 COPY build_scripts /build_scripts
+# Vendored font archives + checksums, used by 10-packages.sh; never shipped.
+COPY fonts /fonts
 
 FROM quay.io/fedora-ostree-desktops/kinoite:${FEDORA_VER}
 
