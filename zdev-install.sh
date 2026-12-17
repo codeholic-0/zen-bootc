@@ -15,7 +15,7 @@ TARGET="$HOME/.local/bin/zdev"
 mkdir -p "$(dirname "$TARGET")"
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
-curl -fsSL "$URL" -o "$tmp"
+curl --proto '=https' --proto-redir '=https' -fsSL "$URL" -o "$tmp"
 bash -n "$tmp"
 grep -q '^# zdev' "$tmp"   # never install a 404 page / wrong file
 mv "$tmp" "$TARGET" && chmod 0755 "$TARGET"

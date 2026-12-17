@@ -8,12 +8,13 @@ set -u
 ZEN_DEV_RAW="https://raw.githubusercontent.com/codeholic-0/zen-bootc/main/zdev"
 
 NVM_API="https://api.github.com/repos/nvm-sh/nvm/releases/latest"
+NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+SDKMAN_DIR="${SDKMAN_DIR:-$HOME/.sdkman}"
 
 # pnpm setup installs to PNPM_HOME (defaults follow XDG_DATA_HOME), linking
 # into $PNPM_HOME/bin on v12+ or directly into $PNPM_HOME on older releases.
 PNPM_HOME_DIR="${PNPM_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"
 
-# Fix: choose the porper page tag with named tags
 IDEA_API="https://api.github.com/repos/JetBrains/intellij-community/releases?per_page=100"
 IDEA_DIR="$HOME/.local/opt/idea"
 IDEA_BIN="$HOME/.local/bin/idea"
@@ -57,10 +58,66 @@ run_installer() {
         rm -f "$tmp"
         return 1
     fi
+    # Mirror /etc/zshenv: installers that honor ZDOTDIR should wire the
+    # config-dir zshrc instead of ~/.zshrc when that layout exists.
+    if [ -z "${ZDOTDIR:-}" ]; then
+        local xdg_cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+        if [ -d "$xdg_cfg/zsh" ]; then
+            export ZDOTDIR="$xdg_cfg/zsh"
+        fi
+    fi
     bash "$tmp" "$@"
     rc=$?
     rm -f "$tmp"
     return "$rc"
+}
+
+# fetch_github_api URL — fetch a GitHub API JSON document into GH_API_BODY.
+# Retries transient failures and reports HTTP/rate-limit errors clearly.
+fetch_github_api() {
+    local url="$1" tmp code rc=0 body msg
+    local -a auth=()
+    tmp=$(mktemp) || return 1
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+        auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+    fi
+    code=$(curl --proto '=https' --proto-redir '=https' -sS \
+        --connect-timeout 30 --retry 3 --retry-delay 2 \
+        "${auth[@]}" -o "$tmp" -w '%{http_code}' "$url") || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "zdev: could not fetch GitHub API ($url): curl exit $rc" >&2
+        if [ -s "$tmp" ]; then
+            head -c 400 "$tmp" >&2
+            echo >&2
+        fi
+        rm -f "$tmp"
+        return 1
+    fi
+    if [ "$code" != "200" ]; then
+        body=$(cat "$tmp" 2>/dev/null)
+        rm -f "$tmp"
+        msg=$(printf '%s' "$body" | jq -r '.message // empty' 2>/dev/null || true)
+        if [ "$code" = "403" ] || [ "$code" = "429" ]; then
+            echo "zdev: GitHub API rate limit / forbidden (HTTP $code)${msg:+: $msg}" >&2
+            echo "zdev: set GITHUB_TOKEN or retry later" >&2
+        else
+            echo "zdev: GitHub API request failed (HTTP $code)${msg:+: $msg}" >&2
+        fi
+        return 1
+    fi
+    GH_API_BODY=$(cat "$tmp")
+    rm -f "$tmp"
+}
+
+# path_warn DIR... — note when none of DIR... is on PATH.
+path_warn() {
+    local dir
+    for dir in "$@"; do
+        case ":$PATH:" in
+            *":$dir:"*) return 0 ;;
+        esac
+    done
+    echo "zdev: note: $* is not in PATH (restart shell or update PATH)" >&2
 }
 
 installed() {
@@ -68,8 +125,8 @@ installed() {
         brew)   [ -x /home/linuxbrew/.linuxbrew/bin/brew ] ;;
         idea)   [ -x "$IDEA_BIN" ] ;;
         helium) [ -x "$HELIUM_BIN" ] ;;
-        sdkman) [ -d "$HOME/.sdkman/bin" ] ;;
-        nvm)    [ -d "$HOME/.nvm" ] ;;
+        sdkman) [ -d "$SDKMAN_DIR/bin" ] ;;
+        nvm)    [ -d "$NVM_DIR" ] ;;
         pnpm)   [ -x "$PNPM_HOME_DIR/bin/pnpm" ] || [ -x "$PNPM_HOME_DIR/pnpm" ] ;;
         uv)     [ -x "$HOME/.local/bin/uv" ] ;;
         opencode) [ -x "$OPENCODE_BIN" ] ;;
@@ -86,7 +143,9 @@ cmd_list() {
         printf '  %-8s %s\n' "$t" "$st"
     done
     echo "usage: zdev [brew|idea|helium|sdkman|nvm|pnpm|uv|opencode|rust|update|list]"
-    echo "       zdev helium [--check|--force]"
+    echo "       zdev [idea|helium] [--check|--force]"
+    echo "       zdev update-tools"
+    echo "       zdev remove <idea|helium>"
 }
 
 cmd_update() {
@@ -112,22 +171,46 @@ cmd_brew() {
     # Official installer (interactive); it prints the PATH lines to follow.
     run_installer https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh || return 1
     echo "zdev: follow the PATH instructions printed by the Homebrew installer"
+    path_warn /home/linuxbrew/.linuxbrew/bin
 }
 
 # opencode — official installer
 cmd_opencode() {
     if installed opencode; then echo "zdev: opencode already installed"; return 0; fi
-    run_installer https://opencode.ai/v2/install
+    run_installer https://opencode.ai/v2/install || return 1
+    path_warn "$HOME/.opencode/bin"
+}
+
+installed_idea_version() {
+    local v=""
+    [ -f "$IDEA_DIR/.zdev-version" ] && v=$(<"$IDEA_DIR/.zdev-version")
+    if [ -z "$v" ] && [ -f "$IDEA_DIR/product-info.json" ]; then
+        v=$(jq -r '.version // empty' "$IDEA_DIR/product-info.json" 2>/dev/null || true)
+    fi
+    printf '%s' "$v"
 }
 
 cmd_idea() {
-    if installed idea; then echo "zdev: idea already installed"; return 0; fi
-    local resp tag arch asset_line asset_name asset_url
+    local mode="${1:-}" check_only=0 force=0
+    case "$mode" in
+        ""|update|--update) ;;
+        --check)            check_only=1 ;;
+        --force|force)      force=1 ;;
+        -h|--help)          echo "usage: zdev idea [--check|--force]"; return 0 ;;
+        *)
+            echo "zdev: unknown idea option '$mode'" >&2
+            return 2
+            ;;
+    esac
+
+    local resp tag tag_ver arch asset_line asset_name asset_url
+    local installed_ver="" action="installed"
     echo "zdev: resolving latest stable IDEA CE release..."
-    resp=$(curl --proto '=https' --proto-redir '=https' -fsSL "$IDEA_API") || {
+    fetch_github_api "$IDEA_API" || {
         echo "zdev: could not fetch JetBrains releases" >&2
         return 1
     }
+    resp=$GH_API_BODY
 
     # GitHub marks -rc releases as prerelease=false, so filter by tag shape.
     # Sort numerically so patch releases on older branches don't win over the
@@ -142,6 +225,7 @@ cmd_idea() {
         echo "zdev: no stable idea/ release found" >&2
         return 1
     }
+    tag_ver="${tag#idea/}"
 
     case "$(uname -m)" in
         aarch64|arm64) arch="-aarch64" ;;
@@ -164,6 +248,38 @@ cmd_idea() {
         echo "zdev: no download URL for $asset_name in $tag" >&2
         return 1
     }
+
+    if installed idea; then
+        installed_ver=$(installed_idea_version)
+
+        if [ "$check_only" -eq 1 ]; then
+            if [ "$installed_ver" = "$tag_ver" ]; then
+                echo "zdev: idea up to date ($tag_ver)"
+            else
+                echo "zdev: idea update available: ${installed_ver:-unknown} -> $tag_ver"
+            fi
+            return 0
+        fi
+
+        if [ "$force" -eq 0 ] && [ -n "$installed_ver" ]; then
+            if [ "$installed_ver" = "$tag_ver" ]; then
+                echo "zdev: idea already up to date ($tag_ver)"
+                return 0
+            fi
+            if version_newer_than "$installed_ver" "$tag_ver"; then
+                echo "zdev: installed idea ($installed_ver) is newer than stable ($tag_ver)" >&2
+                echo "zdev: use 'zdev idea --force' to downgrade" >&2
+                return 0
+            fi
+        fi
+
+        action="updated"
+        echo "zdev: updating idea ${installed_ver:-unknown} -> $tag_ver..."
+    elif [ "$check_only" -eq 1 ]; then
+        echo "zdev: idea not installed; latest stable is $tag_ver"
+        return 0
+    fi
+
     echo "zdev: downloading $asset_name ($tag, large)..."
 
     # Download+extract in $HOME/.local/opt, not /tmp — tmpfs may be too small
@@ -197,6 +313,7 @@ cmd_idea() {
             echo "zdev: no IDEA launcher found in $asset_name" >&2
             exit 1
         fi
+        printf '%s\n' "$tag_ver" > "$top/.zdev-version"
 
         rm -rf "$IDEA_DIR"   # only after the staged tree is validated
         mv "$top" "$IDEA_DIR"
@@ -207,24 +324,34 @@ cmd_idea() {
         if [ -f "$IDEA_DIR/bin/idea.svg" ]; then
             icon_line="Icon=$IDEA_DIR/bin/idea.svg"
         fi
-        cat > "$HOME/.local/share/applications/jetbrains-idea-ce.desktop" <<EOF
-[Desktop Entry]
-Version=1.0
-Type=Application
-Name=IntelliJ IDEA Community
-GenericName=IDE
-Comment=IntelliJ IDEA Community Edition
-Exec=$IDEA_BIN
-$icon_line
-Terminal=false
-Categories=Development;IDE;
-Keywords=idea;intellij;ide;
-EOF
+        {
+            printf '%s\n' \
+                '[Desktop Entry]' \
+                'Version=1.0' \
+                'Type=Application' \
+                'Name=IntelliJ IDEA Community' \
+                'GenericName=IDE' \
+                'Comment=IntelliJ IDEA Community Edition' \
+                "Exec=$IDEA_BIN"
+            if [ -n "$icon_line" ]; then
+                printf '%s\n' "$icon_line"
+            fi
+            printf '%s\n' \
+                'Terminal=false' \
+                'Categories=Development;IDE;' \
+                'Keywords=idea;intellij;ide;'
+        } > "$HOME/.local/share/applications/jetbrains-idea-ce.desktop"
+
+        command -v update-desktop-database >/dev/null 2>&1 \
+            && update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 \
+            || true
+
         [ -x "$IDEA_BIN" ] || { echo "zdev: IDEA launcher not executable" >&2; exit 1; }
-        echo "zdev: idea installed ($IDEA_DIR, $tag)"
+        echo "zdev: idea $action ($IDEA_DIR, $tag)"
     ); then
         return 1
     fi
+    path_warn "$HOME/.local/bin"
 }
 
 installed_helium_version() {
@@ -260,10 +387,11 @@ cmd_helium() {
     local installed_ver="" action="installed"
 
     echo "zdev: resolving latest stable Helium release..."
-    resp=$(curl --proto '=https' --proto-redir '=https' -fsSL "$HELIUM_API") || {
+    fetch_github_api "$HELIUM_API" || {
         echo "zdev: could not fetch Helium releases" >&2
         return 1
     }
+    resp=$GH_API_BODY
 
     # /releases/latest should already exclude prereleases and drafts; re-check.
     jq -e '(.draft == false) and (.prerelease == false)' <<<"$resp" >/dev/null || {
@@ -419,44 +547,156 @@ EOF
     ); then
         return 1
     fi
+    path_warn "$HOME/.local/bin"
 }
 
 cmd_pnpm() {
     # pnpm's official installer; it runs `pnpm setup` to wire PNPM_HOME/PATH.
     if installed pnpm; then echo "zdev: pnpm already installed"; return 0; fi
-    run_installer https://get.pnpm.io/install.sh
+    run_installer https://get.pnpm.io/install.sh || return 1
+    path_warn "$PNPM_HOME_DIR/bin" "$PNPM_HOME_DIR"
 }
 
 cmd_uv() {
     # astral's official installer (interactive; handles PATH itself).
     if installed uv; then echo "zdev: uv already installed"; return 0; fi
-    run_installer https://astral.sh/uv/install.sh
+    run_installer https://astral.sh/uv/install.sh || return 1
+    path_warn "$HOME/.local/bin"
 }
 
 cmd_rust() {
     # rustup official installer (interactive; handles PATH and rc itself).
     if installed rust; then echo "zdev: rust already installed"; return 0; fi
-    run_installer https://sh.rustup.rs
+    run_installer https://sh.rustup.rs || return 1
+    path_warn "$HOME/.cargo/bin"
 }
 
 cmd_sdkman() {
     if installed sdkman; then echo "zdev: sdkman already installed"; return 0; fi
     require_bash_zsh sdkman || return
-    run_installer https://get.sdkman.io
+    export SDKMAN_DIR
+    run_installer https://get.sdkman.io || return 1
+    path_warn "$SDKMAN_DIR/bin"
 }
 
 cmd_nvm() {
     local ver
     if installed nvm; then echo "zdev: nvm already installed"; return 0; fi
     require_bash_zsh nvm || return
-    export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+    export NVM_DIR
     if [ ! -d "$NVM_DIR" ]; then
         mkdir -p "$NVM_DIR" || { echo "zdev: cannot create $NVM_DIR" >&2; return 1; }
     fi
     echo "zdev: resolving latest nvm release..."
-    ver=$(curl --proto '=https' --proto-redir '=https' -fsSL "$NVM_API" | jq -r '.tag_name')
+    fetch_github_api "$NVM_API" || { echo "zdev: could not resolve nvm version" >&2; return 1; }
+    ver=$(printf '%s' "$GH_API_BODY" | jq -r '.tag_name // empty')
     [ -n "$ver" ] && [ "$ver" != "null" ] || { echo "zdev: could not resolve nvm version" >&2; return 1; }
     run_installer "https://raw.githubusercontent.com/nvm-sh/nvm/$ver/install.sh"
+}
+
+cmd_update_tools() {
+    [ "$#" -eq 0 ] || { echo "usage: zdev update-tools" >&2; return 2; }
+    local rc=0 found=0 t bin rustup
+    for t in helium idea opencode rust uv pnpm; do
+        installed "$t" || continue
+        found=1
+        echo "zdev: updating $t..."
+        case "$t" in
+            helium)
+                cmd_helium update || rc=1
+                ;;
+            idea)
+                cmd_idea update || rc=1
+                ;;
+            opencode)
+                if [ -x "$OPENCODE_BIN" ]; then
+                    "$OPENCODE_BIN" upgrade \
+                        || { echo "zdev: opencode upgrade failed" >&2; rc=1; }
+                else
+                    echo "zdev: opencode binary missing: $OPENCODE_BIN" >&2
+                    rc=1
+                fi
+                ;;
+            rust)
+                rustup="$HOME/.cargo/bin/rustup"
+                if [ -x "$rustup" ]; then
+                    "$rustup" update \
+                        || { echo "zdev: rustup update failed" >&2; rc=1; }
+                else
+                    echo "zdev: rustup binary missing: $rustup" >&2
+                    rc=1
+                fi
+                ;;
+            uv)
+                if [ -x "$HOME/.local/bin/uv" ]; then
+                    "$HOME/.local/bin/uv" self update \
+                        || { echo "zdev: uv self update failed" >&2; rc=1; }
+                else
+                    echo "zdev: uv binary missing" >&2
+                    rc=1
+                fi
+                ;;
+            pnpm)
+                bin=""
+                if [ -x "$PNPM_HOME_DIR/bin/pnpm" ]; then
+                    bin="$PNPM_HOME_DIR/bin/pnpm"
+                elif [ -x "$PNPM_HOME_DIR/pnpm" ]; then
+                    bin="$PNPM_HOME_DIR/pnpm"
+                fi
+                if [ -n "$bin" ]; then
+                    PNPM_HOME="$PNPM_HOME_DIR" "$bin" self-update \
+                        || { echo "zdev: pnpm self-update failed" >&2; rc=1; }
+                else
+                    echo "zdev: pnpm binary missing" >&2
+                    rc=1
+                fi
+                ;;
+        esac
+    done
+    if [ "$found" -eq 0 ]; then
+        echo "zdev: no managed tools installed"
+    fi
+    return "$rc"
+}
+
+cmd_remove() {
+    [ "$#" -eq 1 ] || { echo "usage: zdev remove <idea|helium>" >&2; return 2; }
+    local target="$1" rc=0
+    case "$target" in
+        idea)
+            if [ ! -e "$IDEA_DIR" ] && [ ! -L "$IDEA_BIN" ] \
+                && [ ! -e "$HOME/.local/share/applications/jetbrains-idea-ce.desktop" ]; then
+                echo "zdev: idea is not installed"
+                return 0
+            fi
+            rm -rf "$IDEA_DIR" || rc=1
+            rm -f "$IDEA_BIN" "$HOME/.local/share/applications/jetbrains-idea-ce.desktop" || rc=1
+            ;;
+        helium)
+            if [ ! -e "$HELIUM_DIR" ] && [ ! -L "$HELIUM_BIN" ] \
+                && [ ! -e "$HELIUM_DESKTOP" ] \
+                && [ ! -e "$HOME/.local/share/icons/hicolor/256x256/apps/helium.png" ]; then
+                echo "zdev: helium is not installed"
+                return 0
+            fi
+            rm -rf "$HELIUM_DIR" || rc=1
+            rm -f "$HELIUM_BIN" "$HELIUM_DESKTOP" \
+                "$HOME/.local/share/icons/hicolor/256x256/apps/helium.png" || rc=1
+            ;;
+        *)
+            echo "usage: zdev remove <idea|helium>" >&2
+            return 2
+            ;;
+    esac
+    command -v update-desktop-database >/dev/null 2>&1 \
+        && update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 \
+        || true
+    if [ "$rc" -eq 0 ]; then
+        echo "zdev: $target removed"
+    else
+        echo "zdev: failed to remove all $target files" >&2
+    fi
+    return "$rc"
 }
 
 case "${1:-list}" in
@@ -471,6 +711,8 @@ case "${1:-list}" in
     opencode)  shift; cmd_opencode "$@" ;;
     rust)      shift; cmd_rust "$@" ;;
     update)    shift; cmd_update "$@" ;;
+    update-tools) shift; cmd_update_tools "$@" ;;
+    remove)    shift; cmd_remove "$@" ;;
     help|-h|--help) cmd_list ;;
     *) echo "zdev: unknown command '$1'" >&2; cmd_list; exit 2 ;;
 esac
