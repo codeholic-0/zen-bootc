@@ -26,11 +26,52 @@ run_root() {
         sudo -- "$@"
     fi
 }
-save_state() { mkdir -p "$STATE_DIR" && printf '%s\n' "$1" > "$STATE_DIR/last-check"; }
+# Opportunistic read-only root call for paths that must stay prompt-free
+# (zctl switch --list): uses cached sudo when available, otherwise fails.
+run_root_noninteractive() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+    else
+        sudo -n -- "$@"
+    fi
+}
+save_state() {
+    mkdir -p "$STATE_DIR" &&
+        chmod 0755 "$STATE_DIR" &&
+        printf '%s\n' "$1" > "$STATE_DIR/last-check" &&
+        chmod 0644 "$STATE_DIR/last-check"
+}
+
+# parse_check_output OUT — classify `bootc upgrade --check` output.
+# Sets CHECK_DIGEST, CHECK_VERSION, CHECK_SIZE, CHECK_TOTAL, CHECK_ADDED and
+# CHECK_REMOVED (empty when absent). Returns 0 up to date, 1 available, 2 unknown.
+parse_check_output() {
+    local out="$1"
+    CHECK_DIGEST=""
+    CHECK_VERSION=""
+    CHECK_SIZE=""
+    CHECK_TOTAL=""
+    CHECK_ADDED=""
+    CHECK_REMOVED=""
+    if [ -z "$out" ] || printf '%s\n' "$out" | grep -q '^No changes in:'; then
+        return 0
+    fi
+    if printf '%s\n' "$out" | grep -q '^Update available for:'; then
+        CHECK_DIGEST=$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*Digest: //p' | head -1)
+        CHECK_VERSION=$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*Version: //p' | head -1)
+        CHECK_SIZE=$(printf '%s\n' "$out" | sed -n 's/^Added layers:.*Size: //p' | head -1 | sed 's/)$//')
+        CHECK_TOTAL=$(printf '%s\n' "$out" | sed -n 's/^Total new layers:.*Size: //p' | head -1 | sed 's/)$//')
+        CHECK_ADDED=$(printf '%s\n' "$out" | sed -n 's/^Added layers:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -1)
+        CHECK_REMOVED=$(printf '%s\n' "$out" | sed -n 's/^Removed layers:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -1)
+        return 1
+    fi
+    return 2
+}
 
 cmd_check() {
-    for_sub check "$@"
-    local out rc digest ver size total added removed
+    [ "$#" -eq 0 ] || { echo "usage: zctl check" >&2; exit 2; }
+    for_sub check
+    local out rc prc
     out=$(bootc upgrade --check 2>&1) && rc=0 || rc=$?
     if [ "$rc" -ne 0 ]; then
         save_state "$(date -Is) error $(printf '%s' "$out" | head -1)"
@@ -39,31 +80,26 @@ cmd_check() {
         printf '%s\n' "$out" >&2
         exit 2
     fi
-    if [ -z "$out" ] || printf '%s' "$out" | grep -q '^No changes in:'; then
+    parse_check_output "$out" && prc=0 || prc=$?
+    if [ "$prc" -eq 0 ]; then
         save_state "$(date -Is) up-to-date"
         logger -t zctl "check: up to date"
         echo "zctl: up to date"
         return 0
     fi
-    if printf '%s' "$out" | grep -q '^Update available for:'; then
-        digest=$(printf '%s' "$out" | sed -n 's/^[[:space:]]*Digest: //p' | head -1)
-        ver=$(printf '%s' "$out" | sed -n 's/^[[:space:]]*Version: //p' | head -1)
-        size=$(printf '%s\n' "$out" | sed -n 's/^Added layers:.*Size: //p' | head -1)
-        total=$(printf '%s\n' "$out" | sed -n 's/^Total new layers:.*Size: //p' | head -1)
-        added=$(printf '%s\n' "$out" | sed -n 's/^Added layers:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -1)
-        removed=$(printf '%s\n' "$out" | sed -n 's/^Removed layers:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -1)
-        save_state "$(date -Is) available ${digest:-?} ${ver:-?} ${size:-?}"
-        logger -t zctl "check: update available ${ver:-} ${digest:-} ${size:-}"
-        echo "zctl: update available ${ver:-(version unknown)} ${digest:-}"
-        if [ -n "${size:-}" ]; then
-            echo "          size: ${size}${total:+ (image ${total})}"
+    if [ "$prc" -eq 1 ]; then
+        save_state "$(date -Is) available ${CHECK_DIGEST:-?} ${CHECK_VERSION:-?} ${CHECK_SIZE:-?}"
+        logger -t zctl "check: update available ${CHECK_VERSION:-} ${CHECK_DIGEST:-} ${CHECK_SIZE:-}"
+        echo "zctl: update available ${CHECK_VERSION:-(version unknown)} ${CHECK_DIGEST:-}"
+        if [ -n "${CHECK_SIZE:-}" ]; then
+            echo "          size: ${CHECK_SIZE}${CHECK_TOTAL:+ (image ${CHECK_TOTAL})}"
         fi
-        if [ -n "${added:-}" ] || [ -n "${removed:-}" ]; then
-            echo "          layers: +${added:-?} added / -${removed:-?} removed"
+        if [ -n "${CHECK_ADDED:-}" ] || [ -n "${CHECK_REMOVED:-}" ]; then
+            echo "          layers: +${CHECK_ADDED:-?} added / -${CHECK_REMOVED:-?} removed"
         fi
         # wall = cron channel only; interactive runs already show the lines
         # above (wall would re-broadcast into the same pts = duplicate).
-        [ -t 0 ] || { echo "zctl: update available ${size:+($size) }— run 'zctl upgrade'" | wall 2>/dev/null || true; }
+        [ -t 0 ] || { echo "zctl: update available ${CHECK_SIZE:+($CHECK_SIZE) }— run 'zctl upgrade'" | wall 2>/dev/null || true; }
         return 1
     fi
     save_state "$(date -Is) unknown $(printf '%s' "$out" | head -1)"
@@ -74,14 +110,28 @@ cmd_check() {
 }
 
 cmd_status() {
-    for_sub status "$@"
-    local sj d1 v1 tag d2 out d3 v2 size total
+    [ "$#" -eq 0 ] || { echo "usage: zctl status" >&2; return 2; }
+    for_sub status
+    local sj err d1 v1 tag d2 d2tag d2v out rc prc
     local rollback_digest rollback_version rollback_tag
-    sj=$(bootc status --json 2>/dev/null)
+    err=$(mktemp) || { echo "zctl: mktemp failed" >&2; return 2; }
+    if ! sj=$(bootc status --json 2>"$err"); then
+        echo "zctl: bootc status failed:" >&2
+        cat "$err" >&2
+        rm -f "$err"
+        return 2
+    fi
+    rm -f "$err"
+    if ! printf '%s' "$sj" | jq -e . >/dev/null 2>&1; then
+        echo "zctl: bootc status returned invalid JSON" >&2
+        return 2
+    fi
     d1=$(printf '%s' "$sj" | dig '.status.booted.image.imageDigest')
     v1=$(printf '%s' "$sj" | dig '.status.booted.image.version')
     tag=$(printf '%s' "$sj" | dig '.status.booted.image.image.image')
     d2=$(printf '%s' "$sj" | dig '.status.staged.image.imageDigest')
+    d2tag=$(printf '%s' "$sj" | dig '.status.staged.image.image.image')
+    d2v=$(printf '%s' "$sj" | dig '.status.staged.image.version')
     rollback_digest=$(printf '%s' "$sj" | dig '.status.rollback.image.imageDigest')
     rollback_version=$(printf '%s' "$sj" | dig '.status.rollback.image.version')
     rollback_tag=$(printf '%s' "$sj" | dig '.status.rollback.image.image.image')
@@ -89,7 +139,8 @@ cmd_status() {
     echo "tracked:  ${tag:-unknown}"
     echo "running:  ${v1:-?} ${d1:-unknown}"
     if [ -n "$d2" ] && [ "$d2" != "null" ]; then
-        echo "staged:   $d2"
+        echo "staged:   ${d2tag:-unknown}"
+        echo "          ${d2v:-?} ${d2}"
     else
         echo "staged:   none"
     fi
@@ -100,25 +151,29 @@ cmd_status() {
         echo "rollback: none"
     fi
 
-    out=$(bootc upgrade --check 2>/dev/null) || { echo "remote:  check failed"; return 2; }
-    if [ -z "$out" ] || printf '%s' "$out" | grep -q '^No changes in:'; then
+    out=$(bootc upgrade --check 2>&1) && rc=0 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        save_state "$(date -Is) error $(printf '%s' "$out" | head -1)"
+        echo "remote:  check failed:" >&2
+        printf '%s\n' "$out" >&2
+        return 2
+    fi
+    parse_check_output "$out" && prc=0 || prc=$?
+    if [ "$prc" -eq 0 ]; then
         echo "remote:  up to date"
         save_state "$(date -Is) up-to-date"
         return 0
     fi
-    if ! printf '%s' "$out" | grep -q '^Update available for:'; then
-        echo "remote:  unknown output"
-        save_state "$(date -Is) unknown"
-        return 2
+    if [ "$prc" -eq 1 ]; then
+        echo "remote:  update available ${CHECK_VERSION:-} ${CHECK_DIGEST:-}"
+        [ -n "${CHECK_SIZE:-}" ] && echo "         size: ${CHECK_SIZE}${CHECK_TOTAL:+ (image ${CHECK_TOTAL})}"
+        save_state "$(date -Is) available ${CHECK_DIGEST:-?} ${CHECK_VERSION:-?} ${CHECK_SIZE:-?}"
+        return 1
     fi
-    d3=$(printf '%s' "$out" | sed -n 's/^[[:space:]]*Digest: //p' | head -1)
-    v2=$(printf '%s' "$out" | sed -n 's/^[[:space:]]*Version: //p' | head -1)
-    size=$(printf '%s\n' "$out" | sed -n 's/^Added layers:.*Size: //p' | head -1)
-    total=$(printf '%s\n' "$out" | sed -n 's/^Total new layers:.*Size: //p' | head -1)
-    echo "remote:  update available ${v2:-} ${d3:-}"
-    [ -n "${size:-}" ] && echo "         size: ${size}${total:+ (image ${total})}"
-    save_state "$(date -Is) available ${d3:-?} ${v2:-?} ${size:-?}"
-    return 1
+    save_state "$(date -Is) unknown"
+    echo "remote:  unknown output" >&2
+    printf '%s\n' "$out" >&2
+    return 2
 }
 
 cmd_remove_rollback() {
@@ -258,23 +313,27 @@ cmd_remove_rollback() {
 }
 
 cmd_upgrade() {
+    [ "$#" -le 1 ] || { echo "usage: zctl upgrade [--apply]" >&2; exit 2; }
+    case "${1:-}" in
+        ''|--apply) ;;
+        *) echo "usage: zctl upgrade [--apply]" >&2; exit 2 ;;
+    esac
     for_sub upgrade "$@"
     if [ "${1:-}" = "--apply" ]; then
         exec bootc upgrade --apply
-    elif [ "$#" -gt 0 ]; then
-        echo "usage: zctl upgrade [--apply]" >&2
-        exit 2
     fi
     exec bootc upgrade
 }
 
 cmd_rollback() {
+    [ "$#" -le 1 ] || { echo "usage: zctl rollback [--apply]" >&2; exit 2; }
+    case "${1:-}" in
+        ''|--apply) ;;
+        *) echo "usage: zctl rollback [--apply]" >&2; exit 2 ;;
+    esac
     for_sub rollback "$@"
     if [ "${1:-}" = "--apply" ]; then
         exec bootc rollback --apply
-    elif [ "$#" -gt 0 ]; then
-        echo "usage: zctl rollback [--apply]" >&2
-        exit 2
     fi
     exec bootc rollback
 }
@@ -301,35 +360,41 @@ clean_root() {
 # cmd_clean — prune container, flatpak, ostree cache and brew leftovers.
 # Podman, user flatpaks and brew stay in the invoking user's context; docker,
 # system flatpaks and rpm-ostree are elevated per command.
+# Images default to dangling-only; --all also removes unused tagged images
+# (e.g. idle distrobox/build bases).
 cmd_clean() {
-    [ "$#" -le 1 ] || { echo "usage: zctl clean [--dry-run]" >&2; return 2; }
-    local dry=0
-    case "${1:-}" in
-        '')        ;;
-        --dry-run) dry=1 ;;
-        *) echo "usage: zctl clean [--dry-run]" >&2; return 2 ;;
-    esac
+    local dry=0 all=0
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --dry-run) dry=1 ;;
+            --all)     all=1 ;;
+            *) echo "usage: zctl clean [--dry-run] [--all]" >&2; return 2 ;;
+        esac
+        shift
+    done
+    local rc=0 img_flag="-f"
+    [ "$all" -eq 1 ] && img_flag="-af"
 
     if command -v podman >/dev/null 2>&1; then
-        clean_run "$dry" podman image prune -af
-        clean_run "$dry" podman volume prune -f
+        clean_run "$dry" podman image prune "$img_flag" || rc=1
+        clean_run "$dry" podman volume prune -f || rc=1
     else
         echo "zctl: podman not found; skipping container prune"
     fi
 
     if command -v docker >/dev/null 2>&1; then
-        clean_root "$dry" docker image prune -af
-        clean_root "$dry" docker volume prune -f
+        clean_root "$dry" docker image prune "$img_flag" || rc=1
+        clean_root "$dry" docker volume prune -f || rc=1
     else
         echo "zctl: docker not found; skipping docker prune"
     fi
 
     if command -v flatpak >/dev/null 2>&1; then
         if flatpak remotes --system 2>/dev/null | grep -q .; then
-            clean_root "$dry" flatpak uninstall --system --unused -y
+            clean_root "$dry" flatpak uninstall --system --unused -y || rc=1
         fi
         if flatpak remotes --user 2>/dev/null | grep -q .; then
-            clean_run "$dry" flatpak uninstall --user --unused -y
+            clean_run "$dry" flatpak uninstall --user --unused -y || rc=1
         fi
     else
         echo "zctl: flatpak not found; skipping flatpak cleanup"
@@ -339,42 +404,53 @@ cmd_clean() {
     # rpm-md repodata. Never --pending/--rollback: staged updates and the
     # rollback deployment are deliberate zctl operations.
     if command -v rpm-ostree >/dev/null 2>&1; then
-        clean_root "$dry" rpm-ostree cleanup --base --repomd
+        clean_root "$dry" rpm-ostree cleanup --base --repomd || rc=1
     else
         echo "zctl: rpm-ostree not found; skipping ostree cache cleanup"
     fi
 
     if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
-        clean_run "$dry" /home/linuxbrew/.linuxbrew/bin/brew autoremove
-        clean_run "$dry" /home/linuxbrew/.linuxbrew/bin/brew cleanup
+        clean_run "$dry" /home/linuxbrew/.linuxbrew/bin/brew autoremove || rc=1
+        clean_run "$dry" /home/linuxbrew/.linuxbrew/bin/brew cleanup || rc=1
     else
         echo "zctl: brew not found; skipping brew cleanup"
     fi
+    return "$rc"
 }
 
 cmd_logs() {
-    [ "$#" -le 1 ] || { echo "usage: zctl logs [-1]" >&2; return 2; }
     local boot="0"
-    case "${1:-}" in
-        '')        ;;
-        -1|--last) boot="-1" ;;
-        -[0-9]*)   boot="$1" ;;
-        *) echo "usage: zctl logs [-1]" >&2; return 2 ;;
-    esac
+    if [ "$#" -gt 0 ]; then
+        case "$1" in
+            -1|--last) boot="-1"; shift ;;
+            -[0-9]*)   boot="$1"; shift ;;
+        esac
+    fi
     command -v journalctl >/dev/null 2>&1 || {
         echo "zctl: journalctl is required" >&2; return 1;
     }
-    journalctl --no-hostname -b "$boot"
+    # Don't add our own -b when the caller already chose a boot.
+    local have_boot=0 arg
+    for arg in "$@"; do
+        case "$arg" in
+            -b|--boot|-b*|--boot=*) have_boot=1 ;;
+        esac
+    done
+    if [ "$have_boot" -eq 1 ]; then
+        journalctl --no-hostname "$@"
+    else
+        journalctl --no-hostname -b "$boot" "$@"
+    fi
 }
 
-# cmd_doctor — read-only report. Only the root-required bootc status call
-# elevates; user units and rootless podman stay in the invoking user's context.
+# cmd_doctor — read-only report. bootc status and the /usr/etc diff require
+# root; user units and rootless podman stay in the invoking user's context.
 cmd_doctor() {
     [ "$#" -eq 0 ] || { echo "usage: zctl doctor" >&2; return 2; }
 
     echo "== local overrides (/usr/etc vs /etc) =="
     if [ -d /usr/etc ] && command -v diff >/dev/null 2>&1; then
-        diff -qr --suppress-common-lines \
+        run_root diff -qr --suppress-common-lines \
             --exclude 'passwd*' --exclude 'group*' --exclude 'subuid*' \
             --exclude 'subgid*' --exclude 'machine-id' --exclude 'adjtime' \
             --exclude 'fstab' --exclude 'system-connections' \
@@ -412,8 +488,17 @@ cmd_doctor() {
     systemctl --user --failed --no-pager 2>&1 || true
 
     echo
+    echo "== zctl =="
+    if [ -r /var/lib/zctl/last-check ]; then
+        printf 'last-check: %s\n' "$(cat /var/lib/zctl/last-check)"
+    else
+        echo "last-check: (none)"
+    fi
+    systemctl list-timers zctl-check.timer --no-pager 2>&1 || true
+
+    echo
     echo "== disk =="
-    df -h / /var 2>&1 || true
+    df -h /sysroot /var /boot /boot/efi 2>/dev/null || true
     if command -v podman >/dev/null 2>&1; then
         podman system df 2>&1 || true
     fi
@@ -474,41 +559,74 @@ cmd_update_all() {
 
 # --- switch: browse/roll to the single image's tags (manual, confirmed, policy-guarded) ---
 tags_list() {   # dated anchors only, newest first (rolling tag shown separately)
-    podman search --limit 1000 --list-tags "$REPO" 2>/dev/null | awk '{print $2}' \
+    local out
+    command -v podman >/dev/null 2>&1 || {
+        echo "zctl: podman is required to list tags" >&2
+        return 1
+    }
+    if ! out=$(podman search --limit 1000 --list-tags "$REPO" 2>&1); then
+        echo "zctl: could not query tags for $REPO:" >&2
+        printf '%s\n' "$out" >&2
+        return 1
+    fi
+    printf '%s\n' "$out" | awk '{print $2}' \
         | grep -E '^latest-[0-9]{8}-[0-9a-f]{7}$' | LC_ALL=C sort -r
 }
 
-switch_show() {   # read-only listing, no elevation assumed
+switch_show() {   # prompt-free listing; cached sudo marks current when available
     local t tracked now dated
-    tracked=$(bootc status --json 2>/dev/null | dig '.status.booted.image.image.image')
+    tracked=$(run_root_noninteractive bootc status --json 2>/dev/null |
+        dig '.status.booted.image.image.image')
     [ "$tracked" = "null" ] && tracked=""
-    dated=$(tags_list)
+    if ! dated=$(tags_list); then
+        return 2
+    fi
     echo "latest:"
     printf '  %-30s%s\n' "latest" "$([ "$REPO:latest" = "$tracked" ] && echo '   <- current')"
-    printf '%s\n' "$dated" | grep '^latest-' | head -4 | while read -r t; do
+    printf '%s\n' "$dated" | head -5 | while read -r t; do
         now=""
         [ "$REPO:$t" = "$tracked" ] && now="   <- current"
         printf '  %-30s%s\n' "$t" "$now"
     done
+    if [ -z "$tracked" ]; then
+        if [ "$(id -u)" -eq 0 ]; then
+            echo "(current marker unavailable: bootc status failed)"
+        else
+            echo "(current marker unavailable; run 'sudo zctl switch --list')"
+        fi
+    fi
     echo "(rolling tags auto-updates; dated tags are pinned rollback anchors)"
 }
 
 cmd_switch() {
-    if [ "${1:-}" = "--list" ]; then switch_show; return 0; fi
-    for_sub switch "$@"
-    local tag out ans
+    if [ "${1:-}" = "--list" ]; then
+        [ "$#" -eq 1 ] || { echo "usage: zctl switch [--list|<tag>]" >&2; return 2; }
+        switch_show
+        return $?
+    fi
+    [ "$#" -le 1 ] || { echo "usage: zctl switch [--list|<tag>]" >&2; return 2; }
+    local tag out ans tags
     if [ -n "${1:-}" ]; then
         tag=$1
-    else
-        switch_show
+        case "$tag" in
+            *[!a-zA-Z0-9._-]*) echo "zctl: invalid tag name: $tag" >&2; return 2 ;;
+        esac
+    fi
+    for_sub switch "$@"
+    if [ -z "${tag:-}" ]; then
+        switch_show || return 2
         printf 'tag to switch ("q"=cancel): '
         read -r tag
-        case "${tag:-q}" in q|""|*[!a-zA-Z0-9._-]*) echo "zctl: no tag selected"; return 0 ;; esac
+        case "${tag:-q}" in q|Q|""|*[!a-zA-Z0-9._-]*) echo "zctl: no tag selected"; return 0 ;; esac
     fi
     case "$tag" in
         latest) ;;
         *)
-            tags_list | grep -qx "$tag" || { echo "zctl: not a known latest tag: $tag" >&2; return 2; }
+            if ! tags=$(tags_list); then
+                return 2
+            fi
+            printf '%s\n' "$tags" | grep -qx "$tag" \
+                || { echo "zctl: not a known latest tag: $tag" >&2; return 2; }
             ;;
     esac
     echo "== target probe: $REPO:$tag"
@@ -588,8 +706,8 @@ usage() {
         '  upgrade [--apply] Stage the latest image; --apply reboots into it' \
         '  update [--all]    Stage; --all also updates flatpaks and brew' \
         '  rollback [--apply] Queue the previous deployment; --apply reboots' \
-        '  clean [--dry-run] Prune containers, flatpaks, ostree cache, brew' \
-        '  logs [-1]         Journal for this or the previous boot' \
+        '  clean [--dry-run] [--all] Prune containers, flatpaks, ostree, brew' \
+        '  logs [-1] [args...] Journal for this or the previous boot' \
         '  doctor            Read-only overrides / bootc / flatpak / disk report' \
         '  switch [--list|<tag>] Switch to :latest or a dated anchor' \
         '  remove-rollback   Delete the rollback deployment' \
@@ -648,9 +766,11 @@ detail() {
             printf '%s\n' \
                 'zctl clean - prune container, flatpak, ostree and brew leftovers' \
                 '' \
-                'Usage: zctl clean [--dry-run]' \
-                'Prunes: podman images/volumes, docker images/volumes, unused' \
-                '        flatpaks, rpm-ostree --base --repomd, brew autoremove/cleanup.' \
+                'Usage: zctl clean [--dry-run] [--all]' \
+                'Prunes: podman volumes, docker volumes, unused flatpaks,' \
+                '        rpm-ostree --base --repomd, brew autoremove/cleanup.' \
+                'Images: dangling only by default; --all also removes unused' \
+                '        tagged images (e.g. idle distrobox/build bases).' \
                 'Note:  docker, system flatpaks and rpm-ostree use sudo; podman,' \
                 '       user flatpaks and brew stay in the invoking user context.' \
                 '       --pending/--rollback are excluded: staged updates and the' \
@@ -660,8 +780,10 @@ detail() {
             printf '%s\n' \
                 'zctl logs - show the system journal' \
                 '' \
-                'Usage: zctl logs [-1]' \
-                'Runs:  journalctl --no-hostname -b 0 (or -b -1 for -1)' \
+                'Usage: zctl logs [-1] [journalctl args...]' \
+                'Runs:  journalctl --no-hostname -b 0 (or -b -1 for -1);' \
+                '       extra args are passed through, e.g.' \
+                '       zctl logs -1 -u zctl-check -p err' \
                 'Note:  read-only; no elevation.'
             ;;
         doctor)
@@ -669,15 +791,17 @@ detail() {
                 'zctl doctor - read-only system diagnostics' \
                 '' \
                 'Shows: /usr/etc vs /etc local overrides, bootc status, flatpak' \
-                '       list, failed units (system + user), disk and podman df.' \
-                'Note:  read-only; bootc status uses sudo, other sections do not.'
+                '       list, failed units (system + user), zctl state/timer,' \
+                '       disk (/sysroot /var /boot) and podman df.' \
+                'Note:  read-only; bootc status and the /usr/etc diff use sudo.'
             ;;
         switch)
             printf '%s\n' \
                 'zctl switch - switch to :latest or a dated anchor' \
                 '' \
                 'Usage: zctl switch [--list|<tag>]' \
-                '  --list     read-only tag listing, no sudo' \
+                '  --list     tag listing without a sudo prompt; current marker' \
+                '             appears when bootc status is readable (root/cached sudo)' \
                 '  <tag>      probe target, confirm, then bootc switch' \
                 'Note:  dated tags are pinned rollback anchors.'
             ;;
