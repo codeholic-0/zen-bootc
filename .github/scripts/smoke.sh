@@ -81,6 +81,11 @@ check "clear-vt enabled"             test -e /etc/systemd/system/graphical.targe
 check "clear-vt session order"       test -f /usr/lib/systemd/system/session-.scope.d/10-clear-vt.conf
 check "clear-vt user order"          test -f /usr/lib/systemd/system/user@.service.d/10-clear-vt.conf
 
+# --- Chunkah layer hints (set by shared/unpackaged.sh) ---
+check "chunkah fontconfig hint"      bash -c 'getfattr --absolute-names -n user.component --only-values /usr/lib/fontconfig/cache 2>/dev/null | grep -qx fontconfig-cache'
+check "chunkah fonts hint"           bash -c 'getfattr --absolute-names -n user.component --only-values /usr/share/fonts/nerd-fonts 2>/dev/null | grep -qx zen-fonts'
+check "chunkah zen-files hint"       bash -c 'getfattr --absolute-names -n user.component --only-values /usr/bin/zctl 2>/dev/null | grep -qx zen-bootc'
+
 # --- Toolchain (baked into the only image) ---
 check "gcc on PATH"                  command -v gcc
 check "g++ on PATH"                  command -v g++

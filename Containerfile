@@ -76,8 +76,12 @@ COPY files/usr/lib/sysusers.d/zen-bootc.conf /usr/lib/sysusers.d/zen-bootc.conf
 
 
 # Install & Configure
+# /var/log and /boot are tmpfs so install/scriptlet residue never lands in
+# the image layer; whatever the base ships there remains untouched.
 RUN --mount=type=bind,from=build_ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache/libdnf5,sharing=locked \
+    --mount=type=tmpfs,dst=/var/log \
+    --mount=type=tmpfs,dst=/boot \
     /ctx/build_scripts/shared/build-prep.sh && \
     /ctx/build_scripts/base/00-repos.sh && \
     /ctx/build_scripts/base/10-packages.sh && \
@@ -87,7 +91,8 @@ RUN --mount=type=bind,from=build_ctx,source=/,target=/ctx \
 
 # Clean Up
 RUN --network=none --mount=type=bind,from=build_ctx,source=/,target=/ctx \
-    /ctx/build_scripts/shared/cleanup.sh
+    /ctx/build_scripts/shared/cleanup.sh && \
+    /ctx/build_scripts/shared/unpackaged.sh
 
 # Validate
 RUN --network=none --mount=type=bind,from=build_ctx,source=/,target=/ctx \

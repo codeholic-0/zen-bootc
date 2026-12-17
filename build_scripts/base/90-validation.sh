@@ -48,6 +48,24 @@ systemctl is-enabled zen-clear-vt.service >/dev/null
 
 flatpak remote-list --system | grep -q flathub
 
+# chunkah layer hints from shared/unpackaged.sh. If these go missing, delta
+# updates silently regress to re-downloading unrelated files.
+require_command getfattr
+xattr_has() {
+    local path=$1 name=$2 want=$3 got
+    got=$(getfattr --absolute-names -n "$name" --only-values "$path" 2>/dev/null || true)
+    [ "$got" = "$want" ] || {
+        echo "missing xattr ${name}=${want} on ${path}" >&2
+        exit 1
+    }
+}
+xattr_has /usr/lib/fontconfig/cache user.component fontconfig-cache
+xattr_has /usr/lib/fontconfig/cache user.update-interval daily
+xattr_has /usr/share/fonts/nerd-fonts user.component zen-fonts
+xattr_has /usr/share/fonts/nerd-fonts user.update-interval yearly
+xattr_has /usr/bin/zctl user.component zen-bootc
+xattr_has /usr/bin/zctl user.update-interval yearly
+
 bootc container lint --no-truncate
 
 log_group_end
