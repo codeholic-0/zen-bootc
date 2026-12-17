@@ -53,7 +53,7 @@ COPY policy.json /etc/containers/policy.json
 COPY cosign.pub /usr/share/containers/cosign.pub
 COPY registries.d/zen-bootc.yaml /etc/containers/registries.d/zen-bootc.yaml
 
-# Composefs: systemd-remount-fs skip drop-in 
+# Composefs: systemd-remount-fs skip drop-in
 COPY files/usr/lib/systemd/system/systemd-remount-fs.service.d/10-composefs-skip.conf \
      /usr/lib/systemd/system/systemd-remount-fs.service.d/10-composefs-skip.conf
 
@@ -71,7 +71,7 @@ COPY --chmod=0644 files/usr/lib/systemd/system/session-.scope.d/10-clear-vt.conf
 COPY --chmod=0644 files/usr/lib/systemd/system/user@.service.d/10-clear-vt.conf \
      /usr/lib/systemd/system/user@.service.d/10-clear-vt.conf
 
-# sysusers: declare docker group (docker-ce creates it via scriptlet) 
+# sysusers: declare docker group (docker-ce creates it via scriptlet)
 COPY files/usr/lib/sysusers.d/zen-bootc.conf /usr/lib/sysusers.d/zen-bootc.conf
 
 
@@ -86,9 +86,9 @@ RUN --mount=type=bind,from=build_ctx,source=/,target=/ctx \
     /ctx/build_scripts/base/30-services.sh
 
 # Clean Up
-RUN --mount=type=bind,from=build_ctx,source=/,target=/ctx \
+RUN --network=none --mount=type=bind,from=build_ctx,source=/,target=/ctx \
     /ctx/build_scripts/shared/cleanup.sh
 
 # Validate
-RUN --mount=type=bind,from=build_ctx,source=/,target=/ctx \
+RUN --network=none --mount=type=bind,from=build_ctx,source=/,target=/ctx \
     /ctx/build_scripts/base/90-validation.sh
