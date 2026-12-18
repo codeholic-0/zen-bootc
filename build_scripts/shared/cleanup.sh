@@ -14,11 +14,17 @@ fi
 dnf versionlock clear
 
 # Remove known build residue. This RUN has no cache mount, so /var/cache/*
-# is committed residue, not the live libdnf5 cache.
+# is committed residue, not the live libdnf5 cache. /var content must be
+# declared by tmpfiles.d or absent for bootc lint's var-tmpfiles check;
+# PackageKit/iscsi dirs are package scriptlet residue and the flatpak repo
+# is materialized at runtime from /usr/share/flatpak/remotes.d.
 rm -rf \
     /var/log/dnf5.log* \
     /var/lib/dnf \
-    /var/lib/flatpak/repo/tmp \
+    /var/lib/PackageKit \
+    /var/lib/iscsi \
+    /var/lib/flatpak/repo \
+    /var/lib/flatpak/.changed \
     /usr/lib/sysimage/libdnf5/* \
     /var/cache/*
 

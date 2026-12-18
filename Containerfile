@@ -23,6 +23,10 @@ LABEL org.opencontainers.image.title="zen-bootc" \
 # VSCodium Repo
 COPY files/etc/yum.repos.d/vscodium.repo /etc/yum.repos.d/vscodium.repo
 
+# Flathub as a declarative system remote; materialized into /var on first use
+# so the image does not ship flatpak repo state (bootc lint var-tmpfiles).
+COPY files/usr/share/flatpak/remotes.d/flathub.flatpakrepo /usr/share/flatpak/remotes.d/flathub.flatpakrepo
+
 # Early-boot /etc regeneration units (enabled by 30-services.sh)
 COPY files/usr/lib/systemd/system/bootc-update-ca-trust.service /usr/lib/systemd/system/bootc-update-ca-trust.service
 COPY files/usr/lib/systemd/system/bootc-update-crypto-policies.service /usr/lib/systemd/system/bootc-update-crypto-policies.service

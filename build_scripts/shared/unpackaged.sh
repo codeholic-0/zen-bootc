@@ -59,6 +59,7 @@ ZEN_FILES=(
     /usr/lib/sysusers.d/zen-bootc.conf
     /usr/lib/bootc/kargs.d/10-plymouth.toml
     /usr/share/zen-bootc/branding/zenc.txt
+    /usr/share/flatpak/remotes.d/flathub.flatpakrepo
     /usr/share/containers/cosign.pub
     /etc/fastfetch/config.jsonc
     /etc/docker/daemon.json

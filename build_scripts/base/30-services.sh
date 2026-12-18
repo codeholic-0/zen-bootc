@@ -5,11 +5,6 @@ source /ctx/build_scripts/lib/common.sh
 require_root
 log_group "$(basename "$0")"
 
-flatpak remote-add --if-not-exists --system \
-    flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-
-flatpak remote-modify --system --enable flathub
-
 systemctl enable \
     NetworkManager.service \
     plasmalogin.service \

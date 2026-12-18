@@ -47,13 +47,29 @@ systemctl is-enabled bootc-update-crypto-policies.service >/dev/null
 systemctl is-enabled zctl-check.timer >/dev/null
 systemctl is-enabled zen-clear-vt.service >/dev/null
 
-flatpak_remotes="$(flatpak remote-list --system --show-disabled --columns=name)"
-grep -qx 'flathub' <<<"$flatpak_remotes" \
-    || { echo "flathub flatpak remote missing" >&2; exit 1; }
-if grep -qxE 'fedora(-testing)?' <<<"$flatpak_remotes"; then
+# The Flathub remote is declared statically and materialized on first use.
+# Do not invoke the flatpak CLI here: it would write /var/lib/flatpak/repo
+# and break bootc lint's var-tmpfiles check.
+flathub_repo=/usr/share/flatpak/remotes.d/flathub.flatpakrepo
+[ -f "$flathub_repo" ] \
+    || { echo "missing $flathub_repo" >&2; exit 1; }
+grep -qxF '[Flatpak Repo]' "$flathub_repo" \
+    || { echo "invalid Flatpak Repo section in $flathub_repo" >&2; exit 1; }
+grep -qxF 'Title=Flathub' "$flathub_repo" \
+    || { echo "missing Flathub title in $flathub_repo" >&2; exit 1; }
+grep -qxF 'Url=https://dl.flathub.org/repo/' "$flathub_repo" \
+    || { echo "unexpected Flathub url in $flathub_repo" >&2; exit 1; }
+grep -q '^GPGKey=' "$flathub_repo" \
+    || { echo "missing Flathub GPG key in $flathub_repo" >&2; exit 1; }
+if compgen -G '/usr/share/flatpak/remotes.d/fedora*.flatpakrepo' >/dev/null ||
+    compgen -G '/etc/flatpak/remotes.d/fedora*.flatpakrepo' >/dev/null; then
     echo "Fedora flatpak remote present" >&2
     exit 1
 fi
+[ ! -e /var/lib/flatpak/repo ] \
+    || { echo "flatpak repo state shipped in /var" >&2; exit 1; }
+[ ! -e /var/lib/flatpak/.changed ] \
+    || { echo "flatpak .changed marker shipped in /var" >&2; exit 1; }
 
 # The Fedora remote creation unit and its enablement must not ship.
 [ ! -e /usr/lib/systemd/system/flatpak-add-fedora-repos.service ] \
