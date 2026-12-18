@@ -11,7 +11,8 @@ for pkg in docker-ce podman flatpak distrobox kate vlc zsh jq curl bootc ffmpeg 
     rpm -q "$pkg" >/dev/null || { echo "missing package: $pkg" >&2; exit 1; }
 done
 
-for pkg in firefox plasma-discover plasma-welcome kwrite krfb akonadi-server xwaylandvideobridge ffmpeg-free; do
+for pkg in firefox plasma-discover plasma-welcome kwrite krfb akonadi-server xwaylandvideobridge ffmpeg-free \
+    fedora-flathub-remote fedora-third-party fedora-workstation-repositories; do
     if rpm -q "$pkg" >/dev/null 2>&1; then
         echo "unwanted package present: $pkg" >&2; exit 1
     fi
@@ -46,7 +47,23 @@ systemctl is-enabled bootc-update-crypto-policies.service >/dev/null
 systemctl is-enabled zctl-check.timer >/dev/null
 systemctl is-enabled zen-clear-vt.service >/dev/null
 
-flatpak remote-list --system | grep -q flathub
+flatpak_remotes="$(flatpak remote-list --system --show-disabled --columns=name)"
+grep -qx 'flathub' <<<"$flatpak_remotes" \
+    || { echo "flathub flatpak remote missing" >&2; exit 1; }
+if grep -qxE 'fedora(-testing)?' <<<"$flatpak_remotes"; then
+    echo "Fedora flatpak remote present" >&2
+    exit 1
+fi
+
+# The Fedora remote creation unit and its enablement must not ship.
+[ ! -e /usr/lib/systemd/system/flatpak-add-fedora-repos.service ] \
+    || { echo "flatpak-add-fedora-repos.service shipped" >&2; exit 1; }
+[ ! -e /etc/systemd/system/multi-user.target.wants/flatpak-add-fedora-repos.service ] \
+    || { echo "flatpak-add-fedora-repos.service still enabled" >&2; exit 1; }
+if systemctl is-enabled flatpak-add-fedora-repos.service >/dev/null 2>&1; then
+    echo "flatpak-add-fedora-repos.service is enabled" >&2
+    exit 1
+fi
 
 # chunkah layer hints from shared/unpackaged.sh. If these go missing, delta
 # updates silently regress to re-downloading unrelated files.
@@ -66,6 +83,6 @@ xattr_has /usr/share/fonts/nerd-fonts user.update-interval yearly
 xattr_has /usr/bin/zctl user.component zen-bootc
 xattr_has /usr/bin/zctl user.update-interval yearly
 
-bootc container lint --no-truncate
+bootc container lint --fatal-warnings --no-truncate
 
 log_group_end

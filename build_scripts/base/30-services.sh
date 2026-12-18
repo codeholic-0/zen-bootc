@@ -31,4 +31,8 @@ systemctl enable \
 systemctl disable NetworkManager-wait-online.service -f
 systemctl mask NetworkManager-wait-online.service -f
 
+# Disable & drop the flatpak-fedora adding service
+systemctl disable flatpak-add-fedora-repos.service -f
+rm -f /usr/lib/systemd/system/flatpak-add-fedora-repos.service
+
 log_group_end

@@ -35,6 +35,11 @@ KDE_REMOVE=(
     kwrite
     krfb
     plasma-workspace-wallpapers
+
+    # Fedora Flatpak BS
+    fedora-flathub-remote
+    fedora-workstation-repositories
+    fedora-third-party
 )
 
 dnf -y remove "${KDE_REMOVE[@]}"
@@ -157,13 +162,9 @@ DESKTOP_APPS=(
     mediawriter
     keepassxc
     xdg-terminal-exec
-)
 
-REPOSITORIES=(
+    # Flatpak
     flatpak
-    fedora-flathub-remote
-    fedora-workstation-repositories
-    fedora-third-party
 )
 
 dnf_install \
