@@ -47,7 +47,7 @@ zdev                       # list tools
 zdev <brew|idea|helium|sdkman|nvm|pnpm|uv|opencode|rust>
 zdev idea|helium [--check|--force]
 zdev update                # self-update
-zdev update-tools          # update installed tools
+zdev update-tools          # update small tools; idea/helium stay manual
 zdev remove <idea|helium>
 ```
 

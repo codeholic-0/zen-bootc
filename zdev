@@ -597,16 +597,18 @@ cmd_nvm() {
 cmd_update_tools() {
     [ "$#" -eq 0 ] || { echo "usage: zdev update-tools" >&2; return 2; }
     local rc=0 found=0 t bin rustup
-    for t in helium idea opencode rust uv pnpm; do
+    for t in sdkman opencode rust uv pnpm; do
         installed "$t" || continue
         found=1
         echo "zdev: updating $t..."
         case "$t" in
-            helium)
-                cmd_helium update || rc=1
-                ;;
-            idea)
-                cmd_idea update || rc=1
+            sdkman)
+                # sdk is a shell function; load the init script in a subshell.
+                if ! SDKMAN_DIR="$SDKMAN_DIR" bash -c \
+                    'source "$SDKMAN_DIR/bin/sdkman-init.sh" && sdk selfupdate'; then
+                    echo "zdev: sdkman selfupdate failed" >&2
+                    rc=1
+                fi
                 ;;
             opencode)
                 if [ -x "$OPENCODE_BIN" ]; then
