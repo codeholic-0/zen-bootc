@@ -103,43 +103,32 @@ jobs:
           grep -q 'SHA256:209BDmH3jsRyO9UeGPPgLWPSegKmYCBIya0nR/AWWCY' <<<"$KEYS" || { echo "ED25519 fingerprint mismatch"; exit 1; }
           grep -q 'SHA256:xB2rnn0NUjZ/E0IXQp4gyPqc7U7gjcw7G26RhkDyk90' <<<"$KEYS" || { echo "RSA fingerprint mismatch"; exit 1; }
 
-      - name: Publish ISO to SourceForge
+      - name: Publish and verify ISO on SourceForge
         env:
           SF_KEY: ${{ secrets.SF_SSH_PRIVATE_KEY }}
           SF_USER: ${{ secrets.SF_USERNAME }}
         run: |
           set -euo pipefail
-          PKT=$(mktemp); trap 'rm -f "$PKT"' EXIT
+          PKT=$(mktemp)
+          LISTING=$(mktemp)
+          STAGE=$(mktemp -d)
+          trap 'rm -rf "$PKT" "$LISTING" "$STAGE"' EXIT
           install -m 600 /dev/null "$PKT"; printf '%s\n' "$SF_KEY" > "$PKT"
           SSHOPTS="ssh -i $PKT -o IdentitiesOnly=yes -o UserKnownHostsFile=/tmp/sf_known_hosts -o StrictHostKeyChecking=yes"
           DATE_DIR="$(date -u +%Y-%m-%d)"
           # frs is a restricted shell (rsync/sftp only): no ssh mkdir/ls.
           # rsync creates remote subdirs when they're part of the transfer.
-          STAGE="$(mktemp -d)"
           mkdir -p "$STAGE/$DATE_DIR"
           cp output/"$ISO_NAME" output/"$ISO_HASH" "$STAGE/$DATE_DIR/"
           rsync -av -e "$SSHOPTS" "$STAGE/$DATE_DIR" \
             "$SF_USER@frs.sourceforge.net:/home/frs/project/$SF_PROJECT/"
-          rm -rf "$STAGE"
-          echo "SF_DATE_DIR=$DATE_DIR" >> "$GITHUB_ENV"
-          echo "ISO_URL=https://sourceforge.net/projects/$SF_PROJECT/files/$DATE_DIR/$ISO_NAME/download" >> "$GITHUB_ENV"
-
-      - name: Verify publication (self-check)
-        # Prove the file landed (as cosign self-check does for the image).
-        # rsync --list-only stays inside the restricted-shell protocol.
-        env:
-          SF_KEY: ${{ secrets.SF_SSH_PRIVATE_KEY }}
-          SF_USER: ${{ secrets.SF_USERNAME }}
-        run: |
-          set -euo pipefail
-          PKT=$(mktemp); trap 'rm -f "$PKT"' EXIT
-          install -m 600 /dev/null "$PKT"; printf '%s\n' "$SF_KEY" > "$PKT"
-          SSHOPTS="ssh -i $PKT -o IdentitiesOnly=yes -o UserKnownHostsFile=/tmp/sf_known_hosts -o StrictHostKeyChecking=yes"
+          # Verify publication with rsync --list-only (allowed by the restricted shell).
           rsync -a --list-only -e "$SSHOPTS" \
-            "$SF_USER@frs.sourceforge.net:/home/frs/project/$SF_PROJECT/$SF_DATE_DIR/" \
-            | tee listing.txt
-          grep -q "$ISO_NAME" listing.txt || { echo "ISO not visible on frs"; exit 1; }
-          grep -q "$ISO_HASH" listing.txt || { echo "Checksum not visible on frs"; exit 1; }
+            "$SF_USER@frs.sourceforge.net:/home/frs/project/$SF_PROJECT/$DATE_DIR/" \
+            | tee "$LISTING"
+          grep -q "$ISO_NAME" "$LISTING" || { echo "ISO not visible on frs"; exit 1; }
+          grep -q "$ISO_HASH" "$LISTING" || { echo "Checksum not visible on frs"; exit 1; }
+          ISO_URL="https://sourceforge.net/projects/$SF_PROJECT/files/$DATE_DIR/$ISO_NAME/download"
           {
             echo "## ISO published"
             echo ""

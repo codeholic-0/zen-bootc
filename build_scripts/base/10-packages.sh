@@ -9,9 +9,7 @@ log_group "$(basename "$0")"
 dnf -y remove "${PACKAGES_REMOVE[@]}"
 dnf -y autoremove
 
-dnf_install "${PACKAGES_INSTALL[@]}"
-
-dnf -y install --exclude=gedit "${EXTRA_PACKAGES[@]}"
+dnf -y install --exclude=gedit "${PACKAGES_INSTALL[@]}"
 
 # Virtualization (enable when needed)
 # dnf -y install @virtualization virt-manager
@@ -21,12 +19,6 @@ dnf -y install --exclude=gedit "${EXTRA_PACKAGES[@]}"
 FONT_DIR="/usr/share/fonts/nerd-fonts"
 FONT_SRC="/ctx/fonts"
 
-for archive in FiraCode.tar.xz NerdFontsSymbolsOnly.tar.xz; do
-    [ -f "$FONT_SRC/$archive" ] || {
-        echo "missing font archive: $FONT_SRC/$archive" >&2
-        exit 1
-    }
-done
 (cd "$FONT_SRC" && sha256sum -c SHA-256.txt)
 
 mkdir -p "$FONT_DIR"

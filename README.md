@@ -68,5 +68,5 @@ legacy/nix/                    dormant leftovers
 .github/workflows/             CI
 ```
 
-CI on `main`: build → lint → smoke → rechunk → sign → publish. Weekly rebuild
+CI on `main`: lint → build → rechunk → smoke → sign → publish. Weekly rebuild
 Sat ~18:05 UTC; ISO publishing is manual.

@@ -22,11 +22,3 @@ require_command() {
         exit 1
     }
 }
-
-dnf_install() {
-    dnf -y install "$@"
-}
-
-dnf_remove() {
-    dnf -y remove "$@"
-}
