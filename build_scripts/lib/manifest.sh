@@ -63,6 +63,7 @@ DEV_DEPS=(
     codium
     kate
     tmux
+    neovim
 
     # Version control
     git
