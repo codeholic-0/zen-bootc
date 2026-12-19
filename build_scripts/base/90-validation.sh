@@ -35,9 +35,9 @@ rpm -q --qf '%{VENDOR}\n' ffmpeg | grep -qi 'rpm fusion' \
 if grep -Eq '^[[:space:]]*keepcache[[:space:]]*=[[:space:]]*1([[:space:]]|$)' /etc/dnf/dnf.conf 2>/dev/null; then
     fail "build-only keepcache=1 shipped in dnf.conf"
 fi
-# versionlock.toml may remain; assert no pinned entries.
+# versionlock.toml may remain with its required version header; assert no entries.
 if [ -e /etc/dnf/versionlock.toml ] &&
-    sed 's/#.*//' /etc/dnf/versionlock.toml | grep -Eq '"[^"]+"'; then
+    sed 's/#.*//' /etc/dnf/versionlock.toml | grep -Eq '^[[:space:]]*\[\[packages\]\]'; then
     fail "build-only version lock shipped in versionlock.toml"
 fi
 
