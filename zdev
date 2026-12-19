@@ -125,8 +125,8 @@ installed() {
         brew)   [ -x /home/linuxbrew/.linuxbrew/bin/brew ] ;;
         idea)   [ -x "$IDEA_BIN" ] ;;
         helium) [ -x "$HELIUM_BIN" ] ;;
-        sdkman) [ -d "$SDKMAN_DIR/bin" ] ;;
-        nvm)    [ -d "$NVM_DIR" ] ;;
+        sdkman) [ -s "$SDKMAN_DIR/bin/sdkman-init.sh" ] ;;
+        nvm)    [ -s "$NVM_DIR/nvm.sh" ] ;;
         pnpm)   [ -x "$PNPM_HOME_DIR/bin/pnpm" ] || [ -x "$PNPM_HOME_DIR/pnpm" ] ;;
         uv)     [ -x "$HOME/.local/bin/uv" ] ;;
         opencode) [ -x "$OPENCODE_BIN" ] ;;
@@ -150,10 +150,14 @@ cmd_list() {
 
 cmd_update() {
     # Fetch latest zdev from raw main, sanity-check, atomically replace.
-    local tmp target="$HOME/.local/bin/zdev"
+    local tmp target="$HOME/.local/bin/zdev" dir
+    dir=$(dirname "$target")
     echo "zdev: checking for updates..."
-    tmp=$(mktemp) || return 1
-    curl --proto '=https' --proto-redir '=https' -fsSL "$ZEN_DEV_RAW" -o "$tmp" || { rm -f "$tmp"; echo "zdev: fetch failed" >&2; return 1; }
+    mkdir -p "$dir" || return 1
+    tmp=$(mktemp "$dir/.zdev.XXXXXX") || return 1
+    if ! curl --proto '=https' --proto-redir '=https' -fsSL "$ZEN_DEV_RAW" -o "$tmp"; then
+        rm -f "$tmp"; echo "zdev: fetch failed" >&2; return 1
+    fi
     if ! bash -n "$tmp" 2>/dev/null || ! grep -q '^# zdev' "$tmp"; then
         echo "zdev: fetched content failed sanity checks — not installed" >&2
         rm -f "$tmp"; return 1
@@ -161,8 +165,9 @@ cmd_update() {
     if cmp -s "$tmp" "$target" 2>/dev/null; then
         echo "zdev: up to date"; rm -f "$tmp"; return 0
     fi
-    mkdir -p "$(dirname "$target")"
-    mv "$tmp" "$target" && chmod 0755 "$target"
+    if ! chmod 0755 "$tmp" || ! mv -f "$tmp" "$target"; then
+        rm -f "$tmp"; echo "zdev: failed to replace $target" >&2; return 1
+    fi
     echo "zdev: updated ($target — applies on next run)"
 }
 
@@ -228,8 +233,11 @@ cmd_idea() {
     tag_ver="${tag#idea/}"
 
     case "$(uname -m)" in
-        aarch64|arm64) arch="-aarch64" ;;
-        *)             arch="" ;;
+        x86_64|amd64) arch="" ;;
+        *)
+            echo "zdev: unsupported IDEA architecture: $(uname -m)" >&2
+            return 1
+            ;;
     esac
 
     # Asset names carry the build version, which can differ from the tag
