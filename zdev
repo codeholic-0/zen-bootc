@@ -24,6 +24,7 @@ HELIUM_DIR="$HOME/.local/opt/helium"
 HELIUM_BIN="$HOME/.local/bin/helium"
 HELIUM_DESKTOP="$HOME/.local/share/applications/helium.desktop"
 
+MISE_BIN="${MISE_INSTALL_PATH:-$HOME/.local/bin/mise}"
 OPENCODE_BIN="$HOME/.opencode/bin/opencode"
 
 login_shell() { getent passwd "$(id -u)" | cut -d: -f7; }
@@ -127,6 +128,7 @@ installed() {
         helium) [ -x "$HELIUM_BIN" ] ;;
         sdkman) [ -s "$SDKMAN_DIR/bin/sdkman-init.sh" ] ;;
         nvm)    [ -s "$NVM_DIR/nvm.sh" ] ;;
+        mise)   [ -x "$MISE_BIN" ] ;;
         pnpm)   [ -x "$PNPM_HOME_DIR/bin/pnpm" ] || [ -x "$PNPM_HOME_DIR/pnpm" ] ;;
         uv)     [ -x "$HOME/.local/bin/uv" ] ;;
         opencode) [ -x "$OPENCODE_BIN" ] ;;
@@ -138,11 +140,11 @@ cmd_list() {
     local shell t
     shell=$(login_shell)
     echo "zdev: login shell: $shell"
-    for t in brew idea helium sdkman nvm pnpm uv opencode rust; do
+    for t in brew idea helium sdkman nvm mise pnpm uv opencode rust; do
         if installed "$t"; then st="installed"; else st="-"; fi
         printf '  %-8s %s\n' "$t" "$st"
     done
-    echo "usage: zdev [brew|idea|helium|sdkman|nvm|pnpm|uv|opencode|rust|update|list]"
+    echo "usage: zdev [brew|idea|helium|sdkman|nvm|mise|pnpm|uv|opencode|rust|update|list]"
     echo "       zdev [idea|helium] [--check|--force]"
     echo "       zdev update-tools"
     echo "       zdev remove <idea|helium>"
@@ -184,6 +186,14 @@ cmd_opencode() {
     if installed opencode; then echo "zdev: opencode already installed"; return 0; fi
     run_installer https://opencode.ai/v2/install || return 1
     path_warn "$HOME/.opencode/bin"
+}
+
+# mise — official installer; prints the shell activation line
+cmd_mise() {
+    if installed mise; then echo "zdev: mise already installed"; return 0; fi
+    export MISE_INSTALL_PATH="$MISE_BIN"
+    run_installer https://mise.run || return 1
+    path_warn "$(dirname "$MISE_BIN")"
 }
 
 installed_idea_version() {
@@ -605,7 +615,7 @@ cmd_nvm() {
 cmd_update_tools() {
     [ "$#" -eq 0 ] || { echo "usage: zdev update-tools" >&2; return 2; }
     local rc=0 found=0 t bin rustup
-    for t in sdkman opencode rust uv pnpm; do
+    for t in sdkman mise opencode rust uv pnpm; do
         installed "$t" || continue
         found=1
         echo "zdev: updating $t..."
@@ -615,6 +625,15 @@ cmd_update_tools() {
                 if ! SDKMAN_DIR="$SDKMAN_DIR" bash -c \
                     'source "$SDKMAN_DIR/bin/sdkman-init.sh" && sdk selfupdate'; then
                     echo "zdev: sdkman selfupdate failed" >&2
+                    rc=1
+                fi
+                ;;
+            mise)
+                if [ -x "$MISE_BIN" ]; then
+                    "$MISE_BIN" self-update \
+                        || { echo "zdev: mise self-update failed" >&2; rc=1; }
+                else
+                    echo "zdev: mise binary missing: $MISE_BIN" >&2
                     rc=1
                 fi
                 ;;
@@ -716,6 +735,7 @@ case "${1:-list}" in
     helium)    shift; cmd_helium "$@" ;;
     sdkman)    shift; cmd_sdkman "$@" ;;
     nvm)       shift; cmd_nvm "$@" ;;
+    mise)      shift; cmd_mise "$@" ;;
     pnpm)      shift; cmd_pnpm "$@" ;;
     uv)        shift; cmd_uv "$@" ;;
     opencode)  shift; cmd_opencode "$@" ;;
