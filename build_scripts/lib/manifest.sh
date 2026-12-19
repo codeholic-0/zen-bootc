@@ -78,7 +78,7 @@ DEV_DEPS=(
     distrobox
 
     # Code quality
-    Shellcheck
+    ShellCheck
     pre-commit
 )
 
