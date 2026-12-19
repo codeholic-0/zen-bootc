@@ -11,7 +11,7 @@ Image: `ghcr.io/codeholic-0/zen-bootc`
 bootc switch --mutate-in-place --transport registry ghcr.io/codeholic-0/zen-bootc:latest
 bootc upgrade
 bootc rollback
-cosign verify --key cosign.pub ghcr.io/codeholic-0/zen-bootc:latest
+cosign verify --key cosign.pub --insecure-ignore-tlog ghcr.io/codeholic-0/zen-bootc:latest
 ```
 
 ISO: Actions → "Publish ISO" or `gh workflow run iso-publish.yaml --ref main`
@@ -60,11 +60,13 @@ before its `git`/`python3` in `PATH`. Uninstall:
 ```
 Containerfile, build_scripts/  image build
 files/                         shipped files (zctl, timers, kargs)
+fonts/                         vendored Nerd Font archives
 disk_config/iso-kde.toml       ISO config
 policy.json, cosign.pub, registries.d/  signature enforcement
 zdev, zdev-install.sh          user-local tooling
 docs/iso.md                    ISO guide
 legacy/nix/                    dormant leftovers
+.github/scripts/smoke.sh       post-rechunk runtime checks
 .github/workflows/             CI
 ```
 
