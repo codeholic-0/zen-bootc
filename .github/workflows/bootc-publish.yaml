@@ -29,8 +29,37 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Shell syntax and ShellCheck
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y shellcheck
+          fi
+          scripts=(build_scripts/lib/*.sh build_scripts/base/*.sh build_scripts/shared/*.sh .github/scripts/*.sh)
+          for script in "${scripts[@]}"; do
+            bash -n "$script"
+          done
+          shellcheck --severity=warning "${scripts[@]}"
+
+      - name: Pre-commit checks
+        run: |
+          python3 -m venv /tmp/lint-venv
+          /tmp/lint-venv/bin/pip install --quiet pre-commit==4.0.1
+          /tmp/lint-venv/bin/pre-commit run --all-files --show-diff-on-failure
+
   build:
     name: Build OS
+    needs: lint
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 60

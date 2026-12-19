@@ -12,6 +12,6 @@ else
     dnf -y install ffmpeg --allowerasing
 fi
 
-dnf_install vlc yt-dlp gthumb guvcview
+dnf_install vlc yt-dlp gwenview guvcview
 
 log_group_end

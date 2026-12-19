@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 
 source /ctx/build_scripts/lib/common.sh
+source /ctx/build_scripts/lib/manifest.sh
 require_root
 log_group "$(basename "$0")"
 
@@ -13,20 +14,20 @@ fi
 # Drop build-only version locks so they are not baked into the image.
 dnf versionlock clear
 
-# Remove known build residue. This RUN has no cache mount, so /var/cache/*
-# is committed residue, not the live libdnf5 cache. /var content must be
-# declared by tmpfiles.d or absent for bootc lint's var-tmpfiles check;
-# PackageKit/iscsi dirs are package scriptlet residue and the flatpak repo
-# is materialized at runtime from /usr/share/flatpak/remotes.d.
-rm -rf \
-    /var/log/dnf5.log* \
-    /var/lib/dnf \
-    /var/lib/PackageKit \
-    /var/lib/iscsi \
-    /var/lib/flatpak/repo \
-    /var/lib/flatpak/.changed \
-    /usr/lib/sysimage/libdnf5/* \
-    /var/cache/*
+# Remove build residue listed in manifest.sh.
+for path in "${CLEANUP_PATHS[@]}"; do
+    rm -rf -- "$path"
+done
+for pattern in "${CLEANUP_GLOBS[@]}"; do
+    while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        rm -rf -- "$path"
+    done < <(compgen -G "$pattern" || true)
+done
+for dir in "${CLEANUP_EMPTY_DIRS[@]}"; do
+    [ -d "$dir" ] || continue
+    find "$dir" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+done
 
 # Podman/Buildah supplies runtime-only paths under /run. Never touch
 # /run/systemd* (buildah DNS bind mounts) or /run/secrets (secret mounts).
@@ -48,8 +49,7 @@ for dir in /usr /etc /opt; do
         -exec touch -h -a -m -d '1970-01-01T00:00:01Z' {} +
 done
 
-# /tmp must be empty for bootc lint; clear dotfiles too.
-rm -rf /tmp/* /tmp/.[!.]* /tmp/..?*
-mkdir -p /var/tmp /var/cache
+# /tmp must stay empty for bootc lint.
+mkdir -p /tmp /var/tmp /var/cache
 
 log_group_end
