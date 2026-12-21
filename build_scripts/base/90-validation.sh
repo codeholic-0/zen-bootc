@@ -86,6 +86,12 @@ for svc in "${SERVICES_MASKED[@]}"; do
         || fail "service is not masked: $svc (state: ${state:-unknown})"
 done
 
+# Upstream CA trust regeneration
+# The base image ships atomic-update-ca-trust.service; we rely on it and must
+# not ship a duplicate (both run update-ca-trust, which has no lock).
+[ -e /usr/lib/systemd/system/atomic-update-ca-trust.service ] \
+    || fail "missing upstream atomic-update-ca-trust.service"
+
 # Flatpak
 # Do not invoke flatpak: it writes /var/lib/flatpak/repo.
 flathub_repo=/usr/share/flatpak/remotes.d/flathub.flatpakrepo

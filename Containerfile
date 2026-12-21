@@ -27,8 +27,7 @@ COPY files/etc/yum.repos.d/vscodium.repo /etc/yum.repos.d/vscodium.repo
 # so the image does not ship flatpak repo state (bootc lint var-tmpfiles).
 COPY files/usr/share/flatpak/remotes.d/flathub.flatpakrepo /usr/share/flatpak/remotes.d/flathub.flatpakrepo
 
-# Early-boot /etc regeneration units (enabled by 30-services.sh)
-COPY files/usr/lib/systemd/system/bootc-update-ca-trust.service /usr/lib/systemd/system/bootc-update-ca-trust.service
+# Early-boot /etc regeneration unit (enabled by 30-services.sh)
 COPY files/usr/lib/systemd/system/bootc-update-crypto-policies.service /usr/lib/systemd/system/bootc-update-crypto-policies.service
 
 # zctl: upgrade check/status/apply CLI + daily check timer

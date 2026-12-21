@@ -201,7 +201,6 @@ SERVICES_ENABLED=(
     earlyoom.service
     crond.service
     cockpit.socket
-    bootc-update-ca-trust.service
     bootc-update-crypto-policies.service
     zctl-check.timer
     zen-clear-vt.service
@@ -240,7 +239,6 @@ XATTR_ZEN_FILES=(
     /usr/lib/systemd/system/zen-clear-vt.service
     /usr/lib/systemd/system/session-.scope.d/10-clear-vt.conf
     /usr/lib/systemd/system/user@.service.d/10-clear-vt.conf
-    /usr/lib/systemd/system/bootc-update-ca-trust.service
     /usr/lib/systemd/system/bootc-update-crypto-policies.service
     /usr/lib/systemd/system/systemd-remount-fs.service.d/10-composefs-skip.conf
     /usr/lib/systemd/system/fstrim.service.d/workaround-no-root-trim.conf
