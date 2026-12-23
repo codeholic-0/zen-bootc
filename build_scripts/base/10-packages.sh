@@ -12,7 +12,7 @@ dnf -y autoremove
 dnf -y install --exclude=gedit "${PACKAGES_INSTALL[@]}"
 
 # Virtualization (enable when needed)
-# dnf -y install @virtualization virt-manager
+dnf -y install @virtualization virt-manager
 
 # Nerd Fonts v3.5.1 archives are vendored under /ctx/fonts so builds do not
 # fetch them from GitHub; fonts/SHA-256.txt pins the exact archives.

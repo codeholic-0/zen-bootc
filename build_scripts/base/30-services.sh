@@ -11,7 +11,7 @@ for service in "${SERVICES_ENABLED[@]}"; do
 done
 
 # Virtualization Startup (enable when needed)
-# systemctl enable libvirtd virtqemud.socket virtnetworkd.socket virtstoraged.socket -f
+systemctl enable libvirtd virtqemud.socket virtnetworkd.socket virtstoraged.socket -f
 
 for service in "${SERVICES_MASKED[@]}"; do
     systemctl disable "$service" -f
