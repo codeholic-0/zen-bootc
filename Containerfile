@@ -43,6 +43,8 @@ COPY --chmod=0644 files/usr/lib/systemd/system/zctl-check.timer /usr/lib/systemd
 # (rhgb quiet, systemd.gpt_auto=0).
 COPY files/usr/lib/bootc/kargs.d/10-plymouth.toml /usr/lib/bootc/kargs.d/10-plymouth.toml
 
+# Enforce Sig Verification policy during install
+COPY files/usr/lib/bootc/install/10-zen-bootc.toml /usr/lib/bootc/install/10-zen-bootc.toml
 # Custom Fetch Logo
 COPY files/etc/fastfetch/config.jsonc /etc/fastfetch/config.jsonc
 COPY files/usr/share/zen-bootc/branding/zenc.txt /usr/share/zen-bootc/branding/zenc.txt

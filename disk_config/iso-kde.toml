@@ -10,7 +10,7 @@
 [customizations.installer.kickstart]
 contents = """
 %post
-bootc switch --mutate-in-place --transport registry ghcr.io/codeholic-0/zen-bootc:latest
+bootc switch --mutate-in-place --enforce-container-sigpolicy --transport registry ghcr.io/codeholic-0/zen-bootc:latest
 %end
 """
 

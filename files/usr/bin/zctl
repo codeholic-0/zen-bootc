@@ -639,7 +639,7 @@ cmd_switch() {
     printf 'switch to %s:%s? [y/N] ' "$REPO" "$tag"
     read -r ans
     case "$ans" in [yY]*) ;; *) echo "zctl: canceled"; return 0 ;; esac
-    bootc switch --transport registry "$REPO:$tag" \
+    bootc switch --enforce-container-sigpolicy --transport registry "$REPO:$tag" \
         && { logger -t zctl "switch: -> $tag"; echo "zctl: staged $tag — reboot to enter it"; }
 }
 

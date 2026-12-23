@@ -248,6 +248,7 @@ XATTR_ZEN_FILES=(
     /usr/lib/systemd/system/fstrim.service.d/workaround-no-root-trim.conf
     /usr/lib/sysusers.d/zen-bootc.conf
     /usr/lib/bootc/kargs.d/10-plymouth.toml
+    /usr/lib/bootc/install/10-zen-bootc.toml
     /usr/share/zen-bootc/branding/zenc.txt
     /usr/share/flatpak/remotes.d/flathub.flatpakrepo
     /usr/share/containers/cosign.pub
