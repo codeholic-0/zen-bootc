@@ -11,8 +11,10 @@ dnf -y autoremove
 
 dnf -y install --exclude=gedit "${PACKAGES_INSTALL[@]}"
 
-# Virtualization (enable when needed)
-dnf -y install @virtualization virt-manager
+if (( ENABLE_VIRT )); then
+    install -Dm0644 /ctx/files/zen-virtualization.conf /usr/lib/tmpfiles.d/zen-virtualization.conf
+    dnf -y install @virtualization virt-manager
+fi
 
 # Nerd Fonts v3.5.1 archives are vendored under /ctx/fonts so builds do not
 # fetch them from GitHub; fonts/SHA-256.txt pins the exact archives.

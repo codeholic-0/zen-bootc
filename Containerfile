@@ -5,6 +5,9 @@ COPY build_scripts /build_scripts
 # Vendored font archives + checksums, used by 10-packages.sh; never shipped.
 COPY fonts /fonts
 
+# Optional virtualization tmpfiles, installed by 10-packages.sh only when ENABLE_VIRT=1.
+COPY files/usr/lib/tmpfiles.d/zen-virtualization.conf /files/zen-virtualization.conf
+
 FROM quay.io/fedora-ostree-desktops/kinoite:${FEDORA_VER}
 
 ARG FEDORA_VER

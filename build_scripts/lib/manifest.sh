@@ -2,6 +2,9 @@
 # shellcheck disable=SC2034  # Lists are consumed by sourced scripts.
 # Shared build/validation manifest (side-effect free).
 
+# Keep or Remove Virtualization support
+ENABLE_VIRT=1
+
 # Packages removed from the base image.
 PACKAGES_REMOVE=(
     # KDE PIM BS
@@ -212,6 +215,7 @@ CLEANUP_PATHS=(
     /var/lib/dnf
     /var/lib/PackageKit
     /var/lib/iscsi
+    /var/lib/rpm-state
     /var/lib/flatpak/repo
     /var/lib/flatpak/.changed
     # Removed after install.
@@ -253,6 +257,10 @@ XATTR_ZEN_FILES=(
     /etc/containers/policy.json
     /etc/containers/registries.d/zen-bootc.yaml
 )
+
+if (( ENABLE_VIRT )); then
+    XATTR_ZEN_FILES+=(/usr/lib/tmpfiles.d/zen-virtualization.conf)
+fi
 
 # Extra repos checked under /etc/yum.repos.d.
 REPO_FILES_EXTRA=(
