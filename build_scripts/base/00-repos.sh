@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 
 source /ctx/build_scripts/lib/common.sh
+source /ctx/build_scripts/lib/manifest.sh
 require_root
 log_group "$(basename "$0")"
 
@@ -25,6 +26,10 @@ dnf config-manager setopt fedora-cisco-openh264.enabled=1
 # cockpit-bootc currently publishes only fedora-44 builds, so this chroot is
 # intentionally NOT derived from FEDORA_VER.
 dnf -y copr enable pbuchan-rh/cockpit-bootc fedora-44-x86_64
+
+if (( ENABLE_HELIUM )); then
+    dnf -y copr enable imput/helium
+fi
 
 dnf install -y \
     rpmfusion-free-release-tainted \
