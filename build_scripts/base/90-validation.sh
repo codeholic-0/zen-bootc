@@ -19,16 +19,6 @@ for pkg in "${PACKAGES_INSTALL[@]}" "${PACKAGES_REQUIRED_EXTRA[@]}"; do
     rpm -q "$pkg" >/dev/null || fail "missing package: $pkg"
 done
 
-if (( ENABLE_HELIUM )); then
-    rpm -q helium-bin >/dev/null || fail "missing package: helium-bin"
-    test "$(readlink -f /usr/bin/helium)" = "$XATTR_HELIUM_DIR/helium-wrapper" \
-        || fail "/usr/bin/helium does not point to $XATTR_HELIUM_DIR/helium-wrapper"
-    test -x "$XATTR_HELIUM_DIR/helium" \
-        || fail "missing executable $XATTR_HELIUM_DIR/helium"
-    test ! -e /var/opt/helium \
-        || fail "helium payload left in /var/opt/helium"
-fi
-
 for pkg in "${PACKAGES_ABSENT[@]}"; do
     if rpm -q "$pkg" >/dev/null 2>&1; then
         fail "unwanted package present: $pkg"
@@ -134,10 +124,6 @@ xattr_has "$XATTR_FONTCONFIG_CACHE" user.component fontconfig-cache
 xattr_has "$XATTR_FONTCONFIG_CACHE" user.update-interval daily
 xattr_has "$XATTR_NERD_FONTS" user.component zen-fonts
 xattr_has "$XATTR_NERD_FONTS" user.update-interval yearly
-if (( ENABLE_HELIUM )); then
-    xattr_has "$XATTR_HELIUM_DIR" user.component helium
-    xattr_has "$XATTR_HELIUM_DIR" user.update-interval weekly
-fi
 for path in "${XATTR_ZEN_FILES[@]}"; do
     xattr_has "$path" user.component zen-bootc
     xattr_has "$path" user.update-interval yearly

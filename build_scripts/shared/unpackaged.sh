@@ -42,15 +42,6 @@ set_hint fontconfig-cache daily "$XATTR_FONTCONFIG_CACHE"
 }
 set_hint zen-fonts yearly "$XATTR_NERD_FONTS"
 
-# Relocated helium-bin payload lives outside RPM ownership; keep it in its own layer.
-if (( ENABLE_HELIUM )); then
-    [ -d "$XATTR_HELIUM_DIR" ] || {
-        echo "unpackaged: missing helium dir: $XATTR_HELIUM_DIR" >&2
-        exit 1
-    }
-    set_hint helium weekly "$XATTR_HELIUM_DIR"
-fi
-
 # Our own branding/config/units change only when this repo changes them.
 set_hint zen-bootc yearly "${XATTR_ZEN_FILES[@]}"
 

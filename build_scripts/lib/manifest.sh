@@ -5,9 +5,6 @@
 # Keep or Remove Virtualization support
 ENABLE_VIRT=0
 
-# Keep or Remove Helium browser (from imput/helium COPR)
-ENABLE_HELIUM=1
-
 # Packages removed from the base image.
 PACKAGES_REMOVE=(
     # KDE PIM BS
@@ -224,7 +221,6 @@ CLEANUP_PATHS=(
     # Removed after install.
     /etc/yum.repos.d/vscodium.repo
     '/etc/yum.repos.d/_copr:copr.fedorainfracloud.org:pbuchan-rh:cockpit-bootc.repo'
-    '/etc/yum.repos.d/_copr:copr.fedorainfracloud.org:imput:helium.repo'
 )
 CLEANUP_GLOBS=(
     '/var/log/dnf5.log*'
@@ -238,7 +234,6 @@ CLEANUP_EMPTY_DIRS=(
 # Chunkah xattr hints for unpackaged.sh.
 XATTR_FONTCONFIG_CACHE=/usr/lib/fontconfig/cache
 XATTR_NERD_FONTS=/usr/share/fonts/nerd-fonts
-XATTR_HELIUM_DIR=/usr/lib/opt/helium
 XATTR_RPM_OSTREE_TMPFILES=/usr/lib/rpm-ostree/tmpfiles.d
 XATTR_ZEN_FILES=(
     /usr/bin/zctl

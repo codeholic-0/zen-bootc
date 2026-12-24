@@ -16,24 +16,6 @@ if (( ENABLE_VIRT )); then
     dnf -y install @virtualization virt-manager
 fi
 
-if (( ENABLE_HELIUM )); then
-    dnf -y install helium-bin
-    # helium-bin unpacks into /opt/helium (symlinked to /var/opt on Kinoite).
-    # Its wrapper resolves its own dir via readlink -f, so move it into
-    # immutable /usr/lib/opt/helium for atomic updates and clean /var.
-    mkdir -p /usr/lib/opt
-    rm -rf /usr/lib/opt/helium
-    if [ -d /var/opt/helium ]; then
-        mv /var/opt/helium /usr/lib/opt/helium
-    elif [ -d /opt/helium ]; then
-        mv /opt/helium /usr/lib/opt/helium
-    else
-        echo "10-packages: helium-bin payload not found in /var/opt/helium or /opt/helium" >&2
-        exit 1
-    fi
-    ln -sfn /usr/lib/opt/helium/helium-wrapper /usr/bin/helium
-fi
-
 # Nerd Fonts v3.5.1 archives are vendored under /ctx/fonts so builds do not
 # fetch them from GitHub; fonts/SHA-256.txt pins the exact archives.
 FONT_DIR="/usr/share/fonts/nerd-fonts"
