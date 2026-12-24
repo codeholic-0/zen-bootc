@@ -24,10 +24,10 @@ zctl check                 # probe (daily timer)
 zctl status                # running / staged / remote
 zctl upgrade               # stage; --apply reboots
 zctl rollback [--apply]    # boot previous; --apply reboots
-zctl update --all          # stage + flatpaks + brew; no reboot
-zctl clean [--dry-run] [--all]  # prune; --all includes tagged images
+zctl update [--all]        # stage; --all also updates system flatpaks
+zctl clean [--dry-run] [--all]  # prune ostree, rootful podman/docker, system flatpaks
 zctl logs [-1] [journalctl args] # -1 = previous boot
-zctl doctor                # read-only; bootc/diff need sudo
+zctl doctor [--verbose]    # read-only image / timer / units / etc / disk report
 zctl switch [--list|<tag>] # browse / pin anchors
 zctl remove-rollback       # drop rollback deployment
 zctl zdev                  # install user-local zdev
@@ -44,11 +44,12 @@ zctl zdev
 # fallback: curl -fsSL https://raw.githubusercontent.com/codeholic-0/zen-bootc/main/zdev-install.sh | bash
 
 zdev                       # list tools
-zdev <brew|idea|helium|sdkman|nvm|mise|pnpm|uv|opencode|rust>
+zdev <brew|appman|idea|helium|sdkman|nvm|mise|pnpm|uv|opencode|rust>
 zdev idea|helium [--check|--force]
 zdev update                # self-update
-zdev update-tools          # update small tools; idea/helium stay manual
-zdev remove <idea|helium>
+zdev update-tools          # update tools, appman, and brew/formulae; idea/helium stay manual
+zdev clean [--dry-run]     # prune user flatpaks and brew leftovers
+zdev remove <idea|helium|appman>
 ```
 
 Brew prints PATH instructions and does not edit rc files; keep `/usr/bin`

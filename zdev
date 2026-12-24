@@ -26,6 +26,9 @@ HELIUM_DESKTOP="$HOME/.local/share/applications/helium.desktop"
 
 MISE_BIN="${MISE_INSTALL_PATH:-$HOME/.local/bin/mise}"
 OPENCODE_BIN="$HOME/.opencode/bin/opencode"
+APPMAN_BIN="$HOME/.local/bin/appman"
+APPMAN_RAW="https://raw.githubusercontent.com/ivan-hc/AM/main/APP-MANAGER"
+BREW_BIN="/home/linuxbrew/.linuxbrew/bin/brew"
 
 login_shell() { getent passwd "$(id -u)" | cut -d: -f7; }
 
@@ -123,16 +126,17 @@ path_warn() {
 
 installed() {
     case "$1" in
-        brew)   [ -x /home/linuxbrew/.linuxbrew/bin/brew ] ;;
-        idea)   [ -x "$IDEA_BIN" ] ;;
-        helium) [ -x "$HELIUM_BIN" ] ;;
-        sdkman) [ -s "$SDKMAN_DIR/bin/sdkman-init.sh" ] ;;
-        nvm)    [ -s "$NVM_DIR/nvm.sh" ] ;;
-        mise)   [ -x "$MISE_BIN" ] ;;
-        pnpm)   [ -x "$PNPM_HOME_DIR/bin/pnpm" ] || [ -x "$PNPM_HOME_DIR/pnpm" ] ;;
-        uv)     [ -x "$HOME/.local/bin/uv" ] ;;
+        brew)     [ -x "$BREW_BIN" ] ;;
+        idea)     [ -x "$IDEA_BIN" ] ;;
+        helium)   [ -x "$HELIUM_BIN" ] ;;
+        appman)   [ -x "$APPMAN_BIN" ] ;;
+        sdkman)   [ -s "$SDKMAN_DIR/bin/sdkman-init.sh" ] ;;
+        nvm)      [ -s "$NVM_DIR/nvm.sh" ] ;;
+        mise)     [ -x "$MISE_BIN" ] ;;
+        pnpm)     [ -x "$PNPM_HOME_DIR/bin/pnpm" ] || [ -x "$PNPM_HOME_DIR/pnpm" ] ;;
+        uv)       [ -x "$HOME/.local/bin/uv" ] ;;
         opencode) [ -x "$OPENCODE_BIN" ] ;;
-        rust)   [ -x "$HOME/.cargo/bin/cargo" ] ;;
+        rust)     [ -x "$HOME/.cargo/bin/cargo" ] ;;
     esac
 }
 
@@ -140,14 +144,15 @@ cmd_list() {
     local shell t
     shell=$(login_shell)
     echo "zdev: login shell: $shell"
-    for t in brew idea helium sdkman nvm mise pnpm uv opencode rust; do
+    for t in brew appman idea helium sdkman nvm mise pnpm uv opencode rust; do
         if installed "$t"; then st="installed"; else st="-"; fi
         printf '  %-8s %s\n' "$t" "$st"
     done
-    echo "usage: zdev [brew|idea|helium|sdkman|nvm|mise|pnpm|uv|opencode|rust|update|list]"
+    echo "usage: zdev [brew|appman|idea|helium|sdkman|nvm|mise|pnpm|uv|opencode|rust|update|list]"
     echo "       zdev [idea|helium] [--check|--force]"
     echo "       zdev update-tools"
-    echo "       zdev remove <idea|helium>"
+    echo "       zdev clean [--dry-run]"
+    echo "       zdev remove <idea|helium|appman>"
 }
 
 cmd_update() {
@@ -179,6 +184,32 @@ cmd_brew() {
     run_installer https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh || return 1
     echo "zdev: follow the PATH instructions printed by the Homebrew installer"
     path_warn /home/linuxbrew/.linuxbrew/bin
+}
+
+# appman — rootless AppImage manager (ivan-hc/AM APP-MANAGER)
+cmd_appman() {
+    if installed appman; then echo "zdev: appman already installed"; return 0; fi
+    local dir tmp
+    dir=$(dirname "$APPMAN_BIN")
+    mkdir -p "$dir" || return 1
+    tmp=$(mktemp "$dir/.appman.XXXXXX") || return 1
+    if ! curl --proto '=https' --proto-redir '=https' -fsSL "$APPMAN_RAW" -o "$tmp"; then
+        rm -f "$tmp"
+        echo "zdev: appman fetch failed" >&2
+        return 1
+    fi
+    if ! sh -n "$tmp" 2>/dev/null; then
+        rm -f "$tmp"
+        echo "zdev: fetched appman failed syntax check — not installed" >&2
+        return 1
+    fi
+    if ! chmod 0755 "$tmp" || ! mv -f -- "$tmp" "$APPMAN_BIN"; then
+        rm -f "$tmp"
+        echo "zdev: failed to install $APPMAN_BIN" >&2
+        return 1
+    fi
+    echo "zdev: appman installed at $APPMAN_BIN"
+    path_warn "$dir"
 }
 
 # opencode — official installer
@@ -615,11 +646,31 @@ cmd_nvm() {
 cmd_update_tools() {
     [ "$#" -eq 0 ] || { echo "usage: zdev update-tools" >&2; return 2; }
     local rc=0 found=0 t bin rustup
-    for t in sdkman mise opencode rust uv pnpm; do
+    for t in brew appman sdkman mise opencode rust uv pnpm; do
         installed "$t" || continue
         found=1
         echo "zdev: updating $t..."
         case "$t" in
+            brew)
+                if [ -x "$BREW_BIN" ]; then
+                    if ! { "$BREW_BIN" update && "$BREW_BIN" upgrade; }; then
+                        echo "zdev: brew update/upgrade failed" >&2
+                        rc=1
+                    fi
+                else
+                    echo "zdev: brew binary missing: $BREW_BIN" >&2
+                    rc=1
+                fi
+                ;;
+            appman)
+                if [ -x "$APPMAN_BIN" ]; then
+                    "$APPMAN_BIN" -u \
+                        || { echo "zdev: appman update failed" >&2; rc=1; }
+                else
+                    echo "zdev: appman binary missing: $APPMAN_BIN" >&2
+                    rc=1
+                fi
+                ;;
             sdkman)
                 # sdk is a shell function; load the init script in a subshell.
                 if ! SDKMAN_DIR="$SDKMAN_DIR" bash -c \
@@ -688,8 +739,51 @@ cmd_update_tools() {
     return "$rc"
 }
 
+# cmd_clean — prune user-scoped flatpaks and brew leftovers.
+# System ostree, rootful podman/docker and system flatpaks live in `zctl clean`.
+clean_run() {
+    local dry="$1"; shift
+    if [ "$dry" -eq 1 ]; then
+        printf 'zdev: would run:'; printf ' %q' "$@"; printf '\n'
+    else
+        "$@"
+    fi
+}
+
+cmd_clean() {
+    local dry=0
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --dry-run) dry=1 ;;
+            *) echo "usage: zdev clean [--dry-run]" >&2; return 2 ;;
+        esac
+        shift
+    done
+    local rc=0
+
+    if command -v flatpak >/dev/null 2>&1; then
+        if flatpak remotes --user 2>/dev/null | grep -q .; then
+            echo "zdev: removing unused user flatpak runtimes..."
+            clean_run "$dry" flatpak uninstall --user --unused -y || rc=1
+        else
+            echo "zdev: no user flatpak remotes; skipping"
+        fi
+    else
+        echo "zdev: flatpak not found; skipping user flatpak cleanup"
+    fi
+
+    if [ -x "$BREW_BIN" ]; then
+        echo "zdev: cleaning brew (autoremove + cleanup)..."
+        clean_run "$dry" "$BREW_BIN" autoremove || rc=1
+        clean_run "$dry" "$BREW_BIN" cleanup || rc=1
+    else
+        echo "zdev: brew not found; skipping brew cleanup"
+    fi
+    return "$rc"
+}
+
 cmd_remove() {
-    [ "$#" -eq 1 ] || { echo "usage: zdev remove <idea|helium>" >&2; return 2; }
+    [ "$#" -eq 1 ] || { echo "usage: zdev remove <idea|helium|appman>" >&2; return 2; }
     local target="$1" rc=0
     case "$target" in
         idea)
@@ -712,8 +806,15 @@ cmd_remove() {
             rm -f "$HELIUM_BIN" "$HELIUM_DESKTOP" \
                 "$HOME/.local/share/icons/hicolor/256x256/apps/helium.png" || rc=1
             ;;
+        appman)
+            if [ ! -e "$APPMAN_BIN" ] && [ ! -L "$APPMAN_BIN" ]; then
+                echo "zdev: appman is not installed"
+                return 0
+            fi
+            rm -f "$APPMAN_BIN" || rc=1
+            ;;
         *)
-            echo "usage: zdev remove <idea|helium>" >&2
+            echo "usage: zdev remove <idea|helium|appman>" >&2
             return 2
             ;;
     esac
@@ -731,6 +832,7 @@ cmd_remove() {
 case "${1:-list}" in
     list|"")   cmd_list ;;
     brew)      shift; cmd_brew "$@" ;;
+    appman)    shift; cmd_appman "$@" ;;
     idea)      shift; cmd_idea "$@" ;;
     helium)    shift; cmd_helium "$@" ;;
     sdkman)    shift; cmd_sdkman "$@" ;;
@@ -742,6 +844,7 @@ case "${1:-list}" in
     rust)      shift; cmd_rust "$@" ;;
     update)    shift; cmd_update "$@" ;;
     update-tools) shift; cmd_update_tools "$@" ;;
+    clean)     shift; cmd_clean "$@" ;;
     remove)    shift; cmd_remove "$@" ;;
     help|-h|--help) cmd_list ;;
     *) echo "zdev: unknown command '$1'" >&2; cmd_list; exit 2 ;;
