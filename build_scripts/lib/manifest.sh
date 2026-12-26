@@ -64,9 +64,6 @@ DEV_DEPS=(
 
     # Editors & IDEs
     codium
-    kate
-    tmux
-    neovim
 
     # Version control
     git
@@ -89,6 +86,7 @@ DEV_DEPS=(
 SHELL_UTILS=(
     # Shell
     zsh
+    tmux
 
     # Modern CLI replacements
     bat
