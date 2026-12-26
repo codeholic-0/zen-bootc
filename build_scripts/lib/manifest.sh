@@ -3,7 +3,7 @@
 # Shared build/validation manifest (side-effect free).
 
 # Keep or Remove Virtualization support
-ENABLE_VIRT=0
+ENABLE_VIRT=1
 
 # Packages removed from the base image.
 PACKAGES_REMOVE=(
