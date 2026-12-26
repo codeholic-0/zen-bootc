@@ -29,6 +29,7 @@ OPENCODE_BIN="$HOME/.opencode/bin/opencode"
 APPMAN_BIN="$HOME/.local/bin/appman"
 APPMAN_RAW="https://raw.githubusercontent.com/ivan-hc/AM/main/APP-MANAGER"
 BREW_BIN="/home/linuxbrew/.linuxbrew/bin/brew"
+ZED_BIN="$HOME/.local/bin/zed"
 
 login_shell() { getent passwd "$(id -u)" | cut -d: -f7; }
 
@@ -129,6 +130,7 @@ installed() {
         brew)     [ -x "$BREW_BIN" ] ;;
         idea)     [ -x "$IDEA_BIN" ] ;;
         helium)   [ -x "$HELIUM_BIN" ] ;;
+        zed)      [ -x "$ZED_BIN" ] ;;
         appman)   [ -x "$APPMAN_BIN" ] ;;
         sdkman)   [ -s "$SDKMAN_DIR/bin/sdkman-init.sh" ] ;;
         nvm)      [ -s "$NVM_DIR/nvm.sh" ] ;;
@@ -144,15 +146,15 @@ cmd_list() {
     local shell t
     shell=$(login_shell)
     echo "zdev: login shell: $shell"
-    for t in brew appman idea helium sdkman nvm mise pnpm uv opencode rust; do
+    for t in brew appman zed idea helium sdkman nvm mise pnpm uv opencode rust; do
         if installed "$t"; then st="installed"; else st="-"; fi
         printf '  %-8s %s\n' "$t" "$st"
     done
-    echo "usage: zdev [brew|appman|idea|helium|sdkman|nvm|mise|pnpm|uv|opencode|rust|update|list]"
+    echo "usage: zdev [brew|appman|zed|idea|helium|sdkman|nvm|mise|pnpm|uv|opencode|rust|update|list]"
     echo "       zdev [idea|helium] [--check|--force]"
     echo "       zdev update-tools"
     echo "       zdev clean [--dry-run]"
-    echo "       zdev remove <idea|helium|appman>"
+    echo "       zdev remove <zed|idea|helium|appman>"
 }
 
 cmd_update() {
@@ -184,6 +186,13 @@ cmd_brew() {
     run_installer https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh || return 1
     echo "zdev: follow the PATH instructions printed by the Homebrew installer"
     path_warn /home/linuxbrew/.linuxbrew/bin
+}
+
+# zed — official installer
+cmd_zed() {
+    if installed zed; then echo "zdev: zed already installed"; return 0; fi
+    run_installer https://zed.dev/install.sh || return 1
+    path_warn "$(dirname "$ZED_BIN")"
 }
 
 # appman — rootless AppImage manager (ivan-hc/AM APP-MANAGER)
@@ -783,9 +792,16 @@ cmd_clean() {
 }
 
 cmd_remove() {
-    [ "$#" -eq 1 ] || { echo "usage: zdev remove <idea|helium|appman>" >&2; return 2; }
+    [ "$#" -eq 1 ] || { echo "usage: zdev remove <zed|idea|helium|appman>" >&2; return 2; }
     local target="$1" rc=0
     case "$target" in
+        zed)
+            if ! installed zed; then
+                echo "zdev: zed is not installed"
+                return 0
+            fi
+            "$ZED_BIN" --uninstall || rc=1
+            ;;
         idea)
             if [ ! -e "$IDEA_DIR" ] && [ ! -L "$IDEA_BIN" ] \
                 && [ ! -e "$HOME/.local/share/applications/jetbrains-idea-ce.desktop" ]; then
@@ -814,7 +830,7 @@ cmd_remove() {
             rm -f "$APPMAN_BIN" || rc=1
             ;;
         *)
-            echo "usage: zdev remove <idea|helium|appman>" >&2
+            echo "usage: zdev remove <zed|idea|helium|appman>" >&2
             return 2
             ;;
     esac
@@ -833,6 +849,7 @@ case "${1:-list}" in
     list|"")   cmd_list ;;
     brew)      shift; cmd_brew "$@" ;;
     appman)    shift; cmd_appman "$@" ;;
+    zed)       shift; cmd_zed "$@" ;;
     idea)      shift; cmd_idea "$@" ;;
     helium)    shift; cmd_helium "$@" ;;
     sdkman)    shift; cmd_sdkman "$@" ;;

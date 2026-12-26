@@ -44,12 +44,12 @@ zctl zdev
 # fallback: curl -fsSL https://raw.githubusercontent.com/codeholic-0/zen-bootc/main/zdev-install.sh | bash
 
 zdev                       # list tools
-zdev <brew|appman|idea|helium|sdkman|nvm|mise|pnpm|uv|opencode|rust>
+zdev <brew|appman|zed|idea|helium|sdkman|nvm|mise|pnpm|uv|opencode|rust>
 zdev idea|helium [--check|--force]
 zdev update                # self-update
 zdev update-tools          # update tools, appman, and brew/formulae; idea/helium stay manual
 zdev clean [--dry-run]     # prune user flatpaks and brew leftovers
-zdev remove <idea|helium|appman>
+zdev remove <zed|idea|helium|appman>
 ```
 
 Brew prints PATH instructions and does not edit rc files; keep `/usr/bin`
