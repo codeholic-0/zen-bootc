@@ -35,6 +35,7 @@ PACKAGES_REMOVE=(
     kwrite
     krfb
     plasma-workspace-wallpapers
+    kaccounts-fedora
 
     # Fedora Flatpak BS
     fedora-flathub-remote
@@ -161,6 +162,7 @@ DESKTOP_APPS=(
     mediawriter
     keepassxc
     xdg-terminal-exec
+    kalk
 
     # Flatpak
     flatpak
