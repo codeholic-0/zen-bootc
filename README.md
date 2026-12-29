@@ -48,7 +48,8 @@ zdev <brew|appman|zed|idea|helium|sdkman|nvm|mise|pnpm|uv|opencode|rust>
 zdev idea|helium [--check|--force]
 zdev update                # self-update
 zdev update-tools          # update tools, appman, and brew/formulae; idea/helium stay manual
-zdev clean [--dry-run]     # prune user flatpaks and brew leftovers
+zdev clean [--dry-run]     # prune user flatpaks, brew, and appman leftovers
+zdev doctor                # read-only tool updates, rootless podman/docker df, /home disk
 zdev remove <zed|idea|helium|appman>
 ```
 

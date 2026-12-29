@@ -154,6 +154,7 @@ cmd_list() {
     echo "       zdev [idea|helium] [--check|--force]"
     echo "       zdev update-tools"
     echo "       zdev clean [--dry-run]"
+    echo "       zdev doctor"
     echo "       zdev remove <zed|idea|helium|appman>"
 }
 
@@ -759,6 +760,121 @@ clean_run() {
     fi
 }
 
+# cmd_doctor — read-only user diagnostics (tool updates, rootless containers, /home disk).
+# System image, /etc overrides, units and rootful containers live in `zctl doctor`.
+cmd_doctor() {
+    [ "$#" -eq 0 ] || { echo "usage: zdev doctor" >&2; return 2; }
+    local found=0 t out rustup
+
+    echo "[tools]"
+    for t in brew appman zed idea helium sdkman nvm mise pnpm uv opencode rust; do
+        installed "$t" || continue
+        found=1
+        case "$t" in
+            brew)
+                if out=$(HOMEBREW_NO_AUTO_UPDATE=1 "$BREW_BIN" outdated 2>&1); then
+                    if [ -z "$out" ]; then
+                        echo "  brew:     up to date (cached taps)"
+                    else
+                        echo "  brew:     updates available:"
+                        printf '%s\n' "$out" | sed 's/^/    /'
+                    fi
+                else
+                    echo "  brew:     check failed"
+                    [ -n "$out" ] && printf '%s\n' "$out" | sed 's/^/    /'
+                fi
+                ;;
+            idea)
+                out=$(cmd_idea --check 2>&1 | sed 's/^zdev: //') || out="check failed"
+                printf '  idea:     %s\n' "$(printf '%s\n' "$out" | tail -1)"
+                ;;
+            helium)
+                out=$(cmd_helium --check 2>&1 | sed 's/^zdev: //') || out="check failed"
+                printf '  helium:   %s\n' "$(printf '%s\n' "$out" | tail -1)"
+                ;;
+            mise)
+                if out=$("$MISE_BIN" outdated 2>&1); then
+                    if [ -z "$out" ]; then
+                        echo "  mise:     up to date"
+                    else
+                        echo "  mise:"
+                        printf '%s\n' "$out" | sed 's/^/    /'
+                    fi
+                else
+                    echo "  mise:     check failed"
+                    [ -n "$out" ] && printf '%s\n' "$out" | sed 's/^/    /'
+                fi
+                ;;
+            rust)
+                rustup="$HOME/.cargo/bin/rustup"
+                if [ -x "$rustup" ]; then
+                    out=$("$rustup" check 2>&1) || true
+                    echo "  rust:"
+                    printf '%s\n' "$out" | sed 's/^/    /'
+                else
+                    echo "  rust:     installed (rustup missing)"
+                fi
+                ;;
+            uv)
+                out=$("$HOME/.local/bin/uv" self update --dry-run 2>&1) || true
+                printf '  uv:       %s\n' "$(printf '%s\n' "$out" | head -1)"
+                ;;
+            zed)
+                echo "  zed:      installed (self-updates)"
+                ;;
+            *)
+                printf '  %-9s installed (no check; use '\''zdev update-tools'\'')\n' "$t:"
+                ;;
+        esac
+    done
+    if [ "$found" -eq 0 ]; then
+        echo "  none installed"
+    fi
+
+    echo
+    echo "[user flatpaks]"
+    if command -v flatpak >/dev/null 2>&1; then
+        if flatpak remotes --user 2>/dev/null | grep -q .; then
+            if out=$(flatpak remote-ls --user --updates --columns=application,version 2>&1); then
+                if [ -z "$out" ]; then
+                    echo "  up to date"
+                else
+                    printf '%s\n' "$out" | sed 's/^/  /'
+                fi
+            else
+                echo "  check failed"
+                [ -n "$out" ] && printf '%s\n' "$out" | sed 's/^/  /'
+            fi
+        else
+            echo "  none (no user flatpak remotes)"
+        fi
+    else
+        echo "  unavailable (flatpak not found)"
+    fi
+
+    echo
+    echo "[containers (rootless)]"
+    if command -v podman >/dev/null 2>&1; then
+        echo "  podman:"
+        podman system df 2>&1 | sed 's/^/    /' || true
+    fi
+    if command -v docker >/dev/null 2>&1; then
+        echo "  docker:"
+        docker system df 2>&1 | sed 's/^/    /' || true
+    fi
+    if ! command -v podman >/dev/null 2>&1 && ! command -v docker >/dev/null 2>&1; then
+        echo "  unavailable (podman/docker not found)"
+    fi
+
+    echo
+    echo "[disk]"
+    if [ -d "$HOME" ]; then
+        df -h --output=target,source,size,used,avail,pcent "$HOME" 2>/dev/null | sed 's/^/  /' || echo "  unavailable"
+    else
+        echo "  unavailable"
+    fi
+}
+
 cmd_clean() {
     local dry=0
     while [ "$#" -gt 0 ]; do
@@ -770,23 +886,32 @@ cmd_clean() {
     done
     local rc=0
 
+    echo "[user flatpaks]"
     if command -v flatpak >/dev/null 2>&1; then
         if flatpak remotes --user 2>/dev/null | grep -q .; then
-            echo "zdev: removing unused user flatpak runtimes..."
             clean_run "$dry" flatpak uninstall --user --unused -y || rc=1
         else
-            echo "zdev: no user flatpak remotes; skipping"
+            echo "  none (no user flatpak remotes)"
         fi
     else
-        echo "zdev: flatpak not found; skipping user flatpak cleanup"
+        echo "  unavailable (flatpak not found)"
     fi
 
+    echo
+    echo "[brew]"
     if [ -x "$BREW_BIN" ]; then
-        echo "zdev: cleaning brew (autoremove + cleanup)..."
         clean_run "$dry" "$BREW_BIN" autoremove || rc=1
         clean_run "$dry" "$BREW_BIN" cleanup || rc=1
     else
-        echo "zdev: brew not found; skipping brew cleanup"
+        echo "  unavailable (brew not installed)"
+    fi
+
+    echo
+    echo "[appman]"
+    if [ -x "$APPMAN_BIN" ]; then
+        clean_run "$dry" "$APPMAN_BIN" -c || rc=1
+    else
+        echo "  unavailable (appman not installed)"
     fi
     return "$rc"
 }
@@ -862,6 +987,7 @@ case "${1:-list}" in
     update)    shift; cmd_update "$@" ;;
     update-tools) shift; cmd_update_tools "$@" ;;
     clean)     shift; cmd_clean "$@" ;;
+    doctor)    shift; cmd_doctor "$@" ;;
     remove)    shift; cmd_remove "$@" ;;
     help|-h|--help) cmd_list ;;
     *) echo "zdev: unknown command '$1'" >&2; cmd_list; exit 2 ;;

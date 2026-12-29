@@ -423,6 +423,11 @@ cmd_clean() {
         img_mode="all unused"
     fi
 
+    # Authenticate once up front (skip for --dry-run) so sudo doesn't split the output.
+    if [ "$dry" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
+        sudo -v || return 2
+    fi
+
     if command -v podman >/dev/null 2>&1; then
         echo "zctl: pruning rootful podman ($img_mode images + unused volumes)..."
         clean_root "$dry" podman image prune "$img_flag" || rc=1
