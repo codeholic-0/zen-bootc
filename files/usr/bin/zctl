@@ -109,69 +109,125 @@ cmd_check() {
     exit 2
 }
 
+# status_print_deployment LABEL JSON — print one rpm-ostree deployment compactly.
+status_print_deployment() {
+    local marker="$1" dep="$2" ref ver digest created rev ci
+    ref=$(printf '%s' "$dep" | dig '."container-image-reference" // .origin // "unknown"')
+    ver=$(printf '%s' "$dep" | dig '.version // "?"')
+    digest=$(printf '%s' "$dep" | dig '."base-commit-meta"."ostree.manifest-digest" // "unknown"')
+    created=$(printf '%s' "$dep" | jq -r '(."base-commit-meta"."ostree.container.image-config" // empty | try fromjson catch {}) | .created // empty' 2>/dev/null || true)
+    rev=$(printf '%s' "$dep" | jq -r '(."base-commit-meta"."ostree.container.image-config" // empty | try fromjson catch {}) | .config.Labels["org.opencontainers.image.revision"] // empty' 2>/dev/null || true)
+    ci=$(printf '%s' "$dep" | jq -r '(."base-commit-meta"."ostree.container.image-config" // empty | try fromjson catch {}) | .config.Labels["io.zen-bootc.ci.url"] // empty' 2>/dev/null || true)
+
+    printf '%s %s\n' "$marker" "$ref"
+    printf '    version:  %s%s\n' "$ver" "${created:+ ($created)}"
+    printf '    digest:   %s\n' "$digest"
+    [ -n "$rev" ] && printf '    revision: %s\n' "$rev"
+    [ -n "$ci" ]  && printf '    ci:       %s\n' "$ci"
+    return 0
+}
+
+save_state_root() {
+    run_root bash -c 'mkdir -p "$1" && chmod 0755 "$1" && printf "%s\n" "$2" > "$1/last-check" && chmod 0644 "$1/last-check"' \
+        _ "$STATE_DIR" "$1" 2>/dev/null || true
+}
+
 cmd_status() {
-    [ "$#" -eq 0 ] || { echo "usage: zctl status" >&2; return 2; }
-    for_sub status
-    local sj err d1 v1 tag d2 d2tag d2v out rc prc
-    local rollback_digest rollback_version rollback_tag
+    local do_check=0
+    case "${1:-}" in
+        '')      ;;
+        --check) do_check=1 ;;
+        *) echo "usage: zctl status [--check]" >&2; return 2 ;;
+    esac
+    [ "$#" -le 1 ] || { echo "usage: zctl status [--check]" >&2; return 2; }
+
+    command -v rpm-ostree >/dev/null 2>&1 || {
+        echo "zctl: rpm-ostree is required" >&2
+        return 2
+    }
+    command -v jq >/dev/null 2>&1 || {
+        echo "zctl: jq is required" >&2
+        return 2
+    }
+
+    local rj err booted staged rollback out rc prc
     err=$(mktemp) || { echo "zctl: mktemp failed" >&2; return 2; }
-    if ! sj=$(bootc status --json 2>"$err"); then
-        echo "zctl: bootc status failed:" >&2
+    if ! rj=$(rpm-ostree status --json 2>"$err"); then
+        echo "zctl: rpm-ostree status failed:" >&2
         cat "$err" >&2
         rm -f "$err"
         return 2
     fi
     rm -f "$err"
-    if ! printf '%s' "$sj" | jq -e . >/dev/null 2>&1; then
-        echo "zctl: bootc status returned invalid JSON" >&2
+    if ! printf '%s' "$rj" | jq -e . >/dev/null 2>&1; then
+        echo "zctl: rpm-ostree status returned invalid JSON" >&2
         return 2
     fi
-    d1=$(printf '%s' "$sj" | dig '.status.booted.image.imageDigest')
-    v1=$(printf '%s' "$sj" | dig '.status.booted.image.version')
-    tag=$(printf '%s' "$sj" | dig '.status.booted.image.image.image')
-    d2=$(printf '%s' "$sj" | dig '.status.staged.image.imageDigest')
-    d2tag=$(printf '%s' "$sj" | dig '.status.staged.image.image.image')
-    d2v=$(printf '%s' "$sj" | dig '.status.staged.image.version')
-    rollback_digest=$(printf '%s' "$sj" | dig '.status.rollback.image.imageDigest')
-    rollback_version=$(printf '%s' "$sj" | dig '.status.rollback.image.version')
-    rollback_tag=$(printf '%s' "$sj" | dig '.status.rollback.image.image.image')
 
-    echo "tracked:  ${tag:-unknown}"
-    echo "running:  ${v1:-?} ${d1:-unknown}"
-    if [ -n "$d2" ] && [ "$d2" != "null" ]; then
-        echo "staged:   ${d2tag:-unknown}"
-        echo "          ${d2v:-?} ${d2}"
+    booted=$(printf '%s' "$rj" | jq -c '[.deployments[] | select(.booted == true)][0] // empty')
+    staged=$(printf '%s' "$rj" | jq -c '[.deployments[] | select(.staged == true)][0] // empty')
+    rollback=$(printf '%s' "$rj" | jq -c '
+        ([.deployments[] | select(.rollback == true)][0])
+        // ([.deployments[] | select((.booted // false) != true and (.staged // false) != true)][0])
+        // empty
+    ')
+
+    if [ -n "$booted" ]; then
+        status_print_deployment "●" "$booted"
     else
-        echo "staged:   none"
-    fi
-    if [ -n "$rollback_digest" ] && [ "$rollback_digest" != "null" ]; then
-        echo "rollback: ${rollback_tag:-unknown}"
-        echo "          ${rollback_version:-?} ${rollback_digest}"
-    else
-        echo "rollback: none"
+        echo "● (no booted deployment found)"
     fi
 
-    out=$(bootc upgrade --check 2>&1) && rc=0 || rc=$?
+    echo
+    if [ -n "$staged" ]; then
+        status_print_deployment "  staged:" "$staged"
+    else
+        echo "  staged:   none"
+    fi
+
+    if [ -n "$rollback" ]; then
+        local rb_ver rb_created rb_digest
+        rb_ver=$(printf '%s' "$rollback" | dig '.version // "?"')
+        rb_created=$(printf '%s' "$rollback" | jq -r '(."base-commit-meta"."ostree.container.image-config" // empty | try fromjson catch {}) | .created // empty' 2>/dev/null || true)
+        rb_digest=$(printf '%s' "$rollback" | dig '."base-commit-meta"."ostree.manifest-digest" // "unknown"')
+        printf '  rollback: %s%s\n' "$rb_ver" "${rb_created:+ ($rb_created)}"
+        printf '            %s\n' "$rb_digest"
+    else
+        echo "  rollback: none"
+    fi
+
+    echo
+    if [ "$do_check" -eq 0 ]; then
+        if [ -r /var/lib/zctl/last-check ]; then
+            printf '  last-check: %s\n' "$(cat /var/lib/zctl/last-check)"
+        else
+            echo "  last-check: (none)"
+        fi
+        echo "  (run 'zctl status --check' or 'zctl check' for a live remote probe)"
+        return 0
+    fi
+
+    out=$(run_root bootc upgrade --check 2>&1) && rc=0 || rc=$?
     if [ "$rc" -ne 0 ]; then
-        save_state "$(date -Is) error $(printf '%s' "$out" | head -1)"
-        echo "remote:  check failed:" >&2
+        save_state_root "$(date -Is) error $(printf '%s' "$out" | head -1)"
+        echo "  remote:   check failed:" >&2
         printf '%s\n' "$out" >&2
         return 2
     fi
     parse_check_output "$out" && prc=0 || prc=$?
     if [ "$prc" -eq 0 ]; then
-        echo "remote:  up to date"
-        save_state "$(date -Is) up-to-date"
+        echo "  remote:   up to date"
+        save_state_root "$(date -Is) up-to-date"
         return 0
     fi
     if [ "$prc" -eq 1 ]; then
-        echo "remote:  update available ${CHECK_VERSION:-} ${CHECK_DIGEST:-}"
-        [ -n "${CHECK_SIZE:-}" ] && echo "         size: ${CHECK_SIZE}${CHECK_TOTAL:+ (image ${CHECK_TOTAL})}"
-        save_state "$(date -Is) available ${CHECK_DIGEST:-?} ${CHECK_VERSION:-?} ${CHECK_SIZE:-?}"
+        echo "  remote:   update available ${CHECK_VERSION:-} ${CHECK_DIGEST:-}"
+        [ -n "${CHECK_SIZE:-}" ] && echo "            size: ${CHECK_SIZE}${CHECK_TOTAL:+ (image ${CHECK_TOTAL})}"
+        save_state_root "$(date -Is) available ${CHECK_DIGEST:-?} ${CHECK_VERSION:-?} ${CHECK_SIZE:-?}"
         return 1
     fi
-    save_state "$(date -Is) unknown"
-    echo "remote:  unknown output" >&2
+    save_state_root "$(date -Is) unknown"
+    echo "  remote:   unknown output" >&2
     printf '%s\n' "$out" >&2
     return 2
 }
@@ -526,6 +582,11 @@ cmd_doctor() {
     local sj="" d1="" v1="" tag="" d2="" d2v="" rbd="" rbv="" sig="" staged="no"
     local failed_raw="" failed_count=0
 
+    # Authenticate once up front so the sudo prompt doesn't split the output.
+    if [ "$(id -u)" -ne 0 ]; then
+        sudo -v || return 2
+    fi
+
     echo "[image]"
     if command -v bootc >/dev/null 2>&1; then
         if [ "$verbose" -eq 1 ]; then
@@ -641,29 +702,35 @@ cmd_update_all() {
         *) echo "usage: zctl update [--all]" >&2; return 2 ;;
     esac
 
+    # Authenticate once up front so the sudo prompt doesn't split the output.
+    if [ "$(id -u)" -ne 0 ]; then
+        sudo -v || return 2
+    fi
+
+    echo "[image]"
     if [ "$all" -eq 0 ]; then
         run_root bootc upgrade
         return $?
     fi
 
-    echo "zctl: staging image update..."
     if ! run_root bootc upgrade; then
         echo "zctl: bootc upgrade failed; skipping system flatpak updates" >&2
         return 1
     fi
     echo "zctl: image staged (no reboot performed)"
 
+    echo
+    echo "[system flatpaks]"
     local rc=0
     if command -v flatpak >/dev/null 2>&1; then
         if flatpak remotes --system 2>/dev/null | grep -q .; then
-            echo "zctl: updating system flatpaks..."
             run_root flatpak update --system -y \
                 || { echo "zctl: system flatpak update failed" >&2; rc=1; }
         else
-            echo "zctl: no system flatpak remotes; skipping"
+            echo "  none (no system flatpak remotes)"
         fi
     else
-        echo "zctl: flatpak not found; skipping"
+        echo "  unavailable (flatpak not found)"
     fi
     return "$rc"
 }
@@ -813,7 +880,7 @@ usage() {
         'Usage: zctl <command> [arg]' \
         '' \
         '  check             Probe for a newer image (rc1 = available)' \
-        '  status            Show running / staged / rollback state' \
+        '  status [--check]  Show booted / staged / rollback state (--check probes remote)' \
         '  upgrade [--apply] Stage the latest image; --apply reboots into it' \
         '  update [--all]    Stage; --all also updates system flatpaks' \
         '  rollback [--apply] Queue the previous deployment; --apply reboots' \
@@ -841,12 +908,14 @@ detail() {
             ;;
         status)
             printf '%s\n' \
-                'zctl status - show current, staged and rollback state' \
+                'zctl status - show booted, staged and rollback state' \
                 '' \
-                'Runs:  bootc status --json plus a live remote check' \
-                'Exit:  0 up to date | 1 update available | 2 error' \
-                'State: refreshes /var/lib/zctl/last-check' \
-                'Note:  read-only; does not stage or apply anything.'
+                'Usage: zctl status [--check]' \
+                'Runs:  rpm-ostree status --json (no sudo), including CI URL and' \
+                '       revision labels when present. With --check, runs a live' \
+                '       bootc upgrade --check probe (sudo) and updates last-check.' \
+                'Exit:  0 ok/up to date | 1 update available (--check) | 2 error' \
+                'Note:  read-only by default; does not stage or apply anything.'
             ;;
         upgrade)
             printf '%s\n' \

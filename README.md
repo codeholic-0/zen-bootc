@@ -21,7 +21,7 @@ ISO: Actions → "Publish ISO" or `gh workflow run iso-publish.yaml --ref main`
 
 ```bash
 zctl check                 # probe (daily timer)
-zctl status                # running / staged / remote
+zctl status [--check]      # booted / staged / rollback (no sudo; --check probes remote)
 zctl upgrade               # stage; --apply reboots
 zctl rollback [--apply]    # boot previous; --apply reboots
 zctl update [--all]        # stage; --all also updates system flatpaks
@@ -33,7 +33,7 @@ zctl remove-rollback       # drop rollback deployment
 zctl zdev                  # install user-local zdev
 ```
 
-Sudo except `zctl zdev`, `switch --list`, and `logs`. Nothing auto-applies.
+Sudo except `zctl zdev`, `status`, `switch --list`, and `logs`. Nothing auto-applies.
 
 ## zdev
 
