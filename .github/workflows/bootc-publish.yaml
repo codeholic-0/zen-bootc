@@ -102,8 +102,12 @@ jobs:
       - name: Build image
         run: |
           IMAGE="${IMAGE,,}"
+          CI_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}"
           # --pull=newer is what makes the weekly schedule track base updates.
-          podman build --pull=newer -f Containerfile -t "$IMAGE:latest" .
+          podman build --pull=newer \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "io.zen-bootc.ci.url=${CI_URL}" \
+            -f Containerfile -t "$IMAGE:latest" .
           # Immutable rollback anchor: latest-<UTC date>-<commit sha7>.
           echo "DTAG=$IMAGE:latest-$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
 

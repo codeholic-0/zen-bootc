@@ -85,7 +85,7 @@ COPY --chmod=0644 files/usr/lib/systemd/system/user@.service.d/10-clear-vt.conf 
 COPY files/usr/lib/sysusers.d/zen-bootc.conf /usr/lib/sysusers.d/zen-bootc.conf
 
 
-# Install & Configure
+# Install (network)
 # /var/log and /boot are tmpfs so install/scriptlet residue never lands in
 # the image layer; whatever the base ships there remains untouched.
 RUN --mount=type=bind,from=build_ctx,source=/,target=/ctx \
@@ -95,12 +95,12 @@ RUN --mount=type=bind,from=build_ctx,source=/,target=/ctx \
     /ctx/build_scripts/shared/build-prep.sh && \
     /ctx/build_scripts/base/00-repos.sh && \
     /ctx/build_scripts/base/10-packages.sh && \
-    /ctx/build_scripts/base/11-vscodium-gallery.sh && \
-    /ctx/build_scripts/base/20-multimedia.sh && \
-    /ctx/build_scripts/base/30-services.sh
+    /ctx/build_scripts/base/20-multimedia.sh
 
-# Clean Up
+# Configure & Clean Up (offline)
 RUN --network=none --mount=type=bind,from=build_ctx,source=/,target=/ctx \
+    /ctx/build_scripts/base/11-vscodium-gallery.sh && \
+    /ctx/build_scripts/base/30-services.sh && \
     /ctx/build_scripts/shared/cleanup.sh && \
     /ctx/build_scripts/shared/unpackaged.sh
 
