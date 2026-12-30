@@ -57,8 +57,6 @@ DEV_DEPS=(
     lld
     python3
     python3-pip
-    # Task runner
-    just
 
     # Debugging
     gdb
@@ -68,20 +66,14 @@ DEV_DEPS=(
 
     # Version control
     git
-    git-lfs
-    gh
 
     # Data & scripting
     jq
-    yq
     sqlite
 
     # Development environments
     distrobox
 
-    # Code quality
-    ShellCheck
-    pre-commit
 )
 
 SHELL_UTILS=(

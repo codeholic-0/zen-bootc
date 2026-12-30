@@ -11,6 +11,9 @@ dnf -y autoremove
 
 dnf -y install --exclude=gedit "${PACKAGES_INSTALL[@]}"
 
+# Pin unrar to RPM Fusion nonfree (Fedora ships an unrar-free wrapper under the same name).
+dnf -y install --from-repo=rpmfusion-nonfree,rpmfusion-nonfree-updates unrar
+
 if (( ENABLE_VIRT )); then
     install -Dm0644 /ctx/files/zen-virtualization.conf /usr/lib/tmpfiles.d/zen-virtualization.conf
     dnf -y install @virtualization virt-manager
