@@ -252,7 +252,10 @@ XATTR_ZEN_FILES=(
 )
 
 if (( ENABLE_VIRT )); then
-    XATTR_ZEN_FILES+=(/usr/lib/tmpfiles.d/zen-virtualization.conf)
+    XATTR_ZEN_FILES+=(
+        /usr/lib/tmpfiles.d/zen-virtualization.conf
+        /usr/lib/NetworkManager/conf.d/99-unmanaged-libvirt.conf
+    )
 fi
 
 # Extra repos checked under /etc/yum.repos.d.

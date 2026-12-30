@@ -16,6 +16,7 @@ dnf -y install --from-repo=rpmfusion-nonfree,rpmfusion-nonfree-updates unrar
 
 if (( ENABLE_VIRT )); then
     install -Dm0644 /ctx/files/zen-virtualization.conf /usr/lib/tmpfiles.d/zen-virtualization.conf
+    install -Dm0644 /ctx/files/99-unmanaged-libvirt.conf /usr/lib/NetworkManager/conf.d/99-unmanaged-libvirt.conf
     dnf -y install @virtualization virt-manager
 fi
 
